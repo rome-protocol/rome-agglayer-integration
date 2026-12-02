@@ -1,0 +1,3908 @@
+diff --git a/Dockerfile b/Dockerfile
+index 0fac3ee..325e7b1 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -1,7 +1,7 @@
+ # ================================
+ # STAGE 1: Build binary
+ # ================================
+-FROM golang:1.27.3-alpine AS builder
++FROM golang:1.27.4-alpine AS builder
+ 
+ # Install build dependencies
+ RUN apk add --no-cache gcc musl-dev make sqlite-dev git
+diff --git a/aggsender/aggsender.go b/aggsender/aggsender.go
+index 7e7a162..9814e24 100644
+--- a/aggsender/aggsender.go
++++ b/aggsender/aggsender.go
+@@ -13,6 +13,7 @@ import (
+ 	agglayertypes "github.com/agglayer/aggkit/agglayer/types"
+ 	"github.com/agglayer/aggkit/aggsender/config"
+ 	"github.com/agglayer/aggkit/aggsender/db"
++	"github.com/agglayer/aggkit/aggsender/exitrootguard"
+ 	"github.com/agglayer/aggkit/aggsender/flows"
+ 	"github.com/agglayer/aggkit/aggsender/metrics"
+ 	"github.com/agglayer/aggkit/aggsender/query"
+@@ -47,6 +48,8 @@ type AggSender struct {
+ 	initialBlockClaimSyncerSetter types.InitialBlockClaimSyncerSetter
+ 	validatorPoller               types.ValidatorPoller
+ 	localValidator                types.CertificateValidateAndSigner
++	// exitRootGuard is optional (nil unless VerifyExitRootOnChain): checks the certificate against the L2 bridge
++	exitRootGuard validator.ExitRootChecker
+ 
+ 	l1Client         aggkittypes.BaseEthereumClienter
+ 	l1InfoTreeSyncer types.L1InfoTreeSyncer
+@@ -220,7 +223,20 @@ func newAggsender(
+ 		),
+ 	)
+ 
++	var exitRootGuard validator.ExitRootChecker
++	if cfg.VerifyExitRootOnChain {
++		guard, err := exitrootguard.New(logger, cfg.AgglayerBridgeL2Addr, l2Client, l2Syncer,
++			exitrootguard.Config{MaxWait: cfg.VerifyExitRootMaxWait.Duration})
++		if err != nil {
++			return nil, fmt.Errorf("error creating exit root guard: %w", err)
++		}
++		exitRootGuard = guard
++		logger.Infof("exit root guard enabled: certificates are checked against the L2 bridge %s",
++			cfg.AgglayerBridgeL2Addr.Hex())
++	}
++
+ 	return &AggSender{
++		exitRootGuard:                exitRootGuard,
+ 		cfg:                          cfg,
+ 		log:                          logger,
+ 		storage:                      storage,
+@@ -454,6 +470,13 @@ func (a *AggSender) sendCertificate(ctx context.Context) (*agglayertypes.Certifi
+ 		return nil, nil
+ 	}
+ 
++	// Before anything is built or signed, check the exit tree against the L2 bridge contract
++	if a.exitRootGuard != nil {
++		if err := a.exitRootGuard.Check(ctx, certificateParams); err != nil {
++			return nil, fmt.Errorf("certificate not sent, exit root check failed: %w", err)
++		}
++	}
++
+ 	certificate, err := a.flow.BuildCertificate(ctx, certificateParams)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("error building certificate: %w", err)
+diff --git a/aggsender/aggsender_validator.go b/aggsender/aggsender_validator.go
+index 7e17296..3e207d7 100644
+--- a/aggsender/aggsender_validator.go
++++ b/aggsender/aggsender_validator.go
+@@ -36,9 +36,13 @@ func NewAggsenderValidator(ctx context.Context,
+ 	aggchainFEPQuerier types.AggchainFEPRollupQuerier,
+ 	initialLER ethcommon.Hash,
+ 	signer signertypes.Signer,
+-	initialBlockClaimSyncerSetter types.InitialBlockClaimSyncerSetter) (*AggsenderValidator, error) {
++	initialBlockClaimSyncerSetter types.InitialBlockClaimSyncerSetter,
++	exitRootChecker validator.ExitRootChecker) (*AggsenderValidator, error) {
+ 	validatorCert := validator.NewAggsenderValidator(
+ 		logger, flow, l1InfoTreeDataQuerier, certQuerier, initialLER)
++	if exitRootChecker != nil {
++		validatorCert.WithExitRootChecker(exitRootChecker)
++	}
+ 	grpcServer, err := grpc.NewServer(cfg.ServerConfig)
+ 	if err != nil {
+ 		return nil, err
+diff --git a/aggsender/config/config.go b/aggsender/config/config.go
+index 24932ca..9415cd2 100644
+--- a/aggsender/config/config.go
++++ b/aggsender/config/config.go
+@@ -145,6 +145,14 @@ type Config struct {
+ 	// UnsetClaimsMaxLogBlockRange is the proactive max block range for eth_getLogs queries when fetching unset claims.
+ 	// 0 means disabled.
+ 	UnsetClaimsMaxLogBlockRange uint64 `mapstructure:"UnsetClaimsMaxLogBlockRange"`
++	// VerifyExitRootOnChain makes the AggSender verify, before sending a certificate with bridge exits, that
++	// the L2 bridge contract (AgglayerBridgeL2Addr) has every exit's deposit index and that AggKit's local exit
++	// tree has the bridge's exit root at the bridge's deposit count. A certificate that fails is not sent.
++	VerifyExitRootOnChain bool `mapstructure:"VerifyExitRootOnChain"`
++	// VerifyExitRootMaxWait is how long the check waits for the local exit tree to reach the bridge's
++	// deposit count before it gives up (and is retried later). It must be longer than the bridge syncer's
++	// lag behind the latest block, or every check ends in a retry
++	VerifyExitRootMaxWait types.Duration `mapstructure:"VerifyExitRootMaxWait"`
+ 	// BlockFinalityForL1InfoTree indicates the block finality to use when querying for L1InfoRoot to use
+ 	BlockFinalityForL1InfoTree aggkittypes.BlockNumberFinality `jsonschema:"enum=LatestBlock, enum=SafeBlock, enum=PendingBlock, enum=FinalizedBlock, enum=EarliestBlock" mapstructure:"BlockFinalityForL1InfoTree"` //nolint:lll
+ 	// TriggerCertMode is the mode used to trigger certificate sending
+@@ -180,6 +188,20 @@ func (c Config) String() string {
+ 		"TriggerEpochBased: " + c.TriggerEpochBased.String() + "\n"
+ }
+ 
++// validateExitRootGuard checks the exit-root guard settings
++func (c Config) validateExitRootGuard() error {
++	if !c.VerifyExitRootOnChain {
++		return nil
++	}
++	if c.AgglayerBridgeL2Addr == common.ZeroAddress {
++		return fmt.Errorf("VerifyExitRootOnChain requires AgglayerBridgeL2Addr")
++	}
++	if c.VerifyExitRootMaxWait.Duration < 0 {
++		return fmt.Errorf("invalid VerifyExitRootMaxWait: %s", c.VerifyExitRootMaxWait.Duration)
++	}
++	return nil
++}
++
+ // Validate checks if the configuration is valid
+ func (c Config) Validate() error {
+ 	if err := c.AgglayerClient.Validate(); err != nil {
+@@ -200,6 +222,9 @@ func (c Config) Validate() error {
+ 	if err := c.BlockFinalityForL1InfoTree.Validate(); err != nil {
+ 		return fmt.Errorf("invalid BlockFinalityForL1InfoTree configuration: %w", err)
+ 	}
++	if err := c.validateExitRootGuard(); err != nil {
++		return err
++	}
+ 	if err := c.TriggerCertMode.Validate(); err != nil {
+ 		return fmt.Errorf("invalid TriggerCertMode config: %w", err)
+ 	}
+diff --git a/aggsender/exitrootguard/guard.go b/aggsender/exitrootguard/guard.go
+new file mode 100644
+index 0000000..48d7292
+--- /dev/null
++++ b/aggsender/exitrootguard/guard.go
+@@ -0,0 +1,252 @@
++// Package exitrootguard verifies, before a certificate is sent or signed, that the new local exit root
++// AggKit built from its own syncers agrees with the L2 bridge contract.
++package exitrootguard
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"math"
++	"math/big"
++	"time"
++
++	"github.com/0xPolygon/cdk-contracts-tooling/contracts/aggchain-multisig/agglayerbridgel2"
++	"github.com/agglayer/aggkit/aggsender/metrics"
++	"github.com/agglayer/aggkit/aggsender/types"
++	aggkitcommon "github.com/agglayer/aggkit/common"
++	"github.com/agglayer/aggkit/db"
++	treetypes "github.com/agglayer/aggkit/tree/types"
++	aggkittypes "github.com/agglayer/aggkit/types"
++	"github.com/ethereum/go-ethereum/accounts/abi/bind"
++	"github.com/ethereum/go-ethereum/common"
++)
++
++const (
++	// DefaultMaxWait is the default time to wait for the local exit tree to reach the bridge's deposit count
++	DefaultMaxWait = 2 * time.Minute
++	// DefaultRetryInterval is the default delay between two reads of the local exit tree while waiting
++	DefaultRetryInterval = 2 * time.Second
++	// stateReadAttempts is the number of times the bridge state is read before giving up
++	// when the deposit count keeps moving between the reads
++	stateReadAttempts = 5
++)
++
++var (
++	// ErrDepositBeyondBridge is returned when a bridge exit of the certificate has a deposit index
++	// that the L2 bridge contract does not have (index >= depositCount). The certificate must not be sent or signed.
++	ErrDepositBeyondBridge = errors.New("certificate has a bridge exit beyond the bridge deposit count")
++	// ErrExitRootMismatch is returned when the local exit tree, at the bridge's deposit count,
++	// has a different root than the bridge contract. The certificate must not be sent or signed.
++	ErrExitRootMismatch = errors.New("local exit root differs from the L2 bridge exit root")
++	// ErrLocalTreeBehind is returned when the local exit tree has fewer leaves than the bridge's deposit count
++	// after waiting. It is not a refusal: the check can be retried later.
++	ErrLocalTreeBehind = errors.New("local exit tree has not reached the L2 bridge deposit count yet")
++)
++
++// BridgeStateReader reads the exit tree state of the L2 bridge contract
++type BridgeStateReader interface {
++	DepositCount(opts *bind.CallOpts) (*big.Int, error)
++	GetRoot(opts *bind.CallOpts) ([32]byte, error)
++}
++
++// LocalExitTree gives access to the local exit tree built by the bridge syncer
++type LocalExitTree interface {
++	// GetExitRootByIndex returns the root of the exit tree at the moment the leaf with the given index was added
++	GetExitRootByIndex(ctx context.Context, index uint32) (treetypes.Root, error)
++}
++
++// Config is the configuration of the ExitRootGuard
++type Config struct {
++	// MaxWait is the maximum time to wait for the local exit tree to reach the bridge's deposit count
++	MaxWait time.Duration
++	// RetryInterval is the delay between two reads of the local exit tree while waiting
++	RetryInterval time.Duration
++}
++
++// ExitRootGuard checks a certificate against the L2 bridge contract
++type ExitRootGuard struct {
++	log       aggkitcommon.Logger
++	bridge    BridgeStateReader
++	localTree LocalExitTree
++	cfg       Config
++}
++
++// New creates an ExitRootGuard that reads the L2 bridge at bridgeAddr through l2Client
++func New(
++	log aggkitcommon.Logger,
++	bridgeAddr common.Address,
++	l2Client aggkittypes.BaseEthereumClienter,
++	localTree LocalExitTree,
++	cfg Config,
++) (*ExitRootGuard, error) {
++	bridge, err := agglayerbridgel2.NewAgglayerbridgel2Caller(bridgeAddr, l2Client)
++	if err != nil {
++		return nil, fmt.Errorf("exit root guard: error creating L2 bridge caller: %w", err)
++	}
++	return NewWithReader(log, bridge, localTree, cfg), nil
++}
++
++// NewWithReader creates an ExitRootGuard with the given bridge reader
++func NewWithReader(
++	log aggkitcommon.Logger,
++	bridge BridgeStateReader,
++	localTree LocalExitTree,
++	cfg Config,
++) *ExitRootGuard {
++	if cfg.MaxWait < 0 {
++		cfg.MaxWait = 0
++	}
++	if cfg.RetryInterval <= 0 {
++		cfg.RetryInterval = DefaultRetryInterval
++	}
++	return &ExitRootGuard{log: log, bridge: bridge, localTree: localTree, cfg: cfg}
++}
++
++// Check verifies the certificate build params against the L2 bridge contract:
++//   - every bridge exit has a deposit index below the bridge's depositCount D
++//   - the local exit tree, at exactly D leaves, has the bridge's root R
++//
++// A certificate without bridge exits does not change the exit tree and passes.
++// If the local tree has fewer than D leaves, Check waits up to MaxWait and then returns ErrLocalTreeBehind.
++// ErrDepositBeyondBridge and ErrExitRootMismatch mean the certificate must not be sent or signed.
++func (g *ExitRootGuard) Check(ctx context.Context, params *types.CertificateBuildParams) error {
++	if params == nil || len(params.Bridges) == 0 {
++		return nil
++	}
++	var maxIndex uint32
++	for _, bridge := range params.Bridges {
++		maxIndex = max(maxIndex, bridge.DepositCount)
++	}
++
++	// A refusal is confirmed before it is returned: a load-balanced or failing-over RPC can answer a read from a
++	// node that is behind the one that answered the previous read, which pairs a root with the wrong deposit count.
++	// After a would-be refusal the bridge is read again after RetryInterval. The check refuses only if that
++	// second read also gives a refusal (on the same or a new (D, R)); a pass or an error on the second read
++	// is returned as it is.
++	var first *verdict
++	for {
++		depositCount, bridgeRoot, err := g.readBridgeState(ctx)
++		if err != nil {
++			return fmt.Errorf("exit root guard: %w", err)
++		}
++		v, err := g.compare(ctx, maxIndex, depositCount, bridgeRoot)
++		if err != nil || v == nil {
++			return err
++		}
++		if first != nil {
++			if first.same(v) {
++				g.log.Debugf("exit root guard: refusal confirmed by a second read of the bridge")
++			} else {
++				g.log.Warnf("exit root guard: the second read of the bridge differs from the first "+
++					"(first: D %d, R %s; second: D %d, R %s); using the second", first.depositCount, first.bridgeRoot.Hex(),
++					v.depositCount, v.bridgeRoot.Hex())
++			}
++			return g.refuse(v.reason, "%s", v.detail)
++		}
++		first = v
++		g.log.Warnf("exit root guard: %s: %s; reading the bridge again before refusing", v.reason.Error(), v.detail)
++		select {
++		case <-ctx.Done():
++			return fmt.Errorf("exit root guard: %w", ctx.Err())
++		case <-time.After(g.cfg.RetryInterval):
++		}
++	}
++}
++
++// verdict is a would-be refusal: the bridge state it was computed from and why
++type verdict struct {
++	reason       error
++	detail       string
++	depositCount uint64
++	bridgeRoot   common.Hash
++}
++
++func (v *verdict) same(o *verdict) bool {
++	return errors.Is(o.reason, v.reason) && v.depositCount == o.depositCount && v.bridgeRoot == o.bridgeRoot
++}
++
++// compare checks one consistent bridge state (D, R). It returns a verdict when the certificate would be
++// refused, nil and no error when it passes, and an error (never a refusal) otherwise.
++func (g *ExitRootGuard) compare(
++	ctx context.Context, maxIndex uint32, depositCount uint64, bridgeRoot common.Hash,
++) (*verdict, error) {
++	if uint64(maxIndex) >= depositCount {
++		return &verdict{
++			reason: ErrDepositBeyondBridge,
++			detail: fmt.Sprintf("bridge exit with deposit index %d, bridge depositCount (D): %d, bridge root (R): %s",
++				maxIndex, depositCount, bridgeRoot.Hex()),
++			depositCount: depositCount, bridgeRoot: bridgeRoot,
++		}, nil
++	}
++
++	// depositCount is at most MaxUint32 here (checked in readBridgeState) and at least 1 (maxIndex < depositCount)
++	lastIndex := uint32(depositCount - 1)
++	deadline := time.Now().Add(g.cfg.MaxWait)
++	for {
++		localRoot, err := g.localTree.GetExitRootByIndex(ctx, lastIndex)
++		switch {
++		case err == nil:
++			if localRoot.Hash != bridgeRoot {
++				return &verdict{
++					reason: ErrExitRootMismatch,
++					detail: fmt.Sprintf("bridge depositCount (D): %d, bridge root (R): %s, local root at D: %s",
++						depositCount, bridgeRoot.Hex(), localRoot.Hash.Hex()),
++					depositCount: depositCount, bridgeRoot: bridgeRoot,
++				}, nil
++			}
++			g.log.Debugf("exit root guard: local exit root at %d leaves matches the L2 bridge (%s)",
++				depositCount, bridgeRoot.Hex())
++			return nil, nil
++		case !errors.Is(err, db.ErrNotFound):
++			return nil, fmt.Errorf("exit root guard: error getting local exit root at %d leaves: %w", depositCount, err)
++		}
++
++		if time.Now().Add(g.cfg.RetryInterval).After(deadline) {
++			metrics.ExitRootGuardWaiting()
++			g.log.Warnf("exit root guard: local exit tree has fewer than %d leaves (the L2 bridge depositCount); "+
++				"waited %s, will retry later", depositCount, g.cfg.MaxWait)
++			return nil, fmt.Errorf("%w: bridge depositCount (D): %d", ErrLocalTreeBehind, depositCount)
++		}
++		select {
++		case <-ctx.Done():
++			return nil, fmt.Errorf("exit root guard: %w", ctx.Err())
++		case <-time.After(g.cfg.RetryInterval):
++		}
++	}
++}
++
++// readBridgeState reads depositCount and getRoot from the bridge at the latest block.
++// The two values must belong to the same tree state: the deposit count is read before and after the root,
++// and the read is repeated if it changed in between. (Block-tagged reads are not used.)
++func (g *ExitRootGuard) readBridgeState(ctx context.Context) (uint64, common.Hash, error) {
++	opts := &bind.CallOpts{Context: ctx}
++	for range stateReadAttempts {
++		before, err := g.bridge.DepositCount(opts)
++		if err != nil {
++			return 0, common.Hash{}, fmt.Errorf("error reading bridge depositCount: %w", err)
++		}
++		root, err := g.bridge.GetRoot(opts)
++		if err != nil {
++			return 0, common.Hash{}, fmt.Errorf("error reading bridge root: %w", err)
++		}
++		after, err := g.bridge.DepositCount(opts)
++		if err != nil {
++			return 0, common.Hash{}, fmt.Errorf("error reading bridge depositCount: %w", err)
++		}
++		if before.Cmp(after) != 0 {
++			continue
++		}
++		if !before.IsUint64() || before.Uint64() > math.MaxUint32 {
++			return 0, common.Hash{}, fmt.Errorf("bridge depositCount %s does not fit in uint32", before.String())
++		}
++		return before.Uint64(), common.Hash(root), nil
++	}
++	return 0, common.Hash{}, fmt.Errorf("bridge depositCount changed in each of %d consecutive reads", stateReadAttempts)
++}
++
++func (g *ExitRootGuard) refuse(reason error, format string, args ...any) error {
++	metrics.ExitRootGuardRefused()
++	detail := fmt.Sprintf(format, args...)
++	g.log.Errorf("exit root guard: REFUSING to send or sign the certificate: %s: %s", reason.Error(), detail)
++	return fmt.Errorf("%w: %s", reason, detail)
++}
+diff --git a/aggsender/exitrootguard/guard_confirm_test.go b/aggsender/exitrootguard/guard_confirm_test.go
+new file mode 100644
+index 0000000..a8047bc
+--- /dev/null
++++ b/aggsender/exitrootguard/guard_confirm_test.go
+@@ -0,0 +1,105 @@
++package exitrootguard
++
++import (
++	"context"
++	"errors"
++	"math/big"
++	"testing"
++	"time"
++
++	"github.com/ethereum/go-ethereum/accounts/abi/bind"
++	"github.com/ethereum/go-ethereum/common"
++	"github.com/stretchr/testify/require"
++)
++
++// roundRobin answers each call from node A or node B in turn; A has nA leaves, B has nB leaves
++type roundRobin struct {
++	all    []common.Hash
++	nA, nB int
++	n      int
++	err    error
++	errAt  int
++}
++
++func (r *roundRobin) node() int {
++	r.n++
++	if r.n%2 == 1 {
++		return r.nA
++	}
++	return r.nB
++}
++
++func (r *roundRobin) DepositCount(*bind.CallOpts) (*big.Int, error) {
++	k := r.node()
++	if r.errAt != 0 && r.n >= r.errAt {
++		return nil, r.err
++	}
++	return big.NewInt(int64(k)), nil
++}
++
++func (r *roundRobin) GetRoot(*bind.CallOpts) ([32]byte, error) {
++	k := r.node()
++	if r.errAt != 0 && r.n >= r.errAt {
++		return [32]byte{}, r.err
++	}
++	return rootsOf(r.all[:k])[k-1], nil
++}
++
++// Known limitation, documented: a load balancer that alternates between a node one deposit behind and a current node
++// for the whole check makes both reads inconsistent, so an honest tree is refused (fail closed, clears when the RPC
++// is consistent again).
++func TestCheck_AlternatingLaggingNodeIsRefused(t *testing.T) {
++	honest := leaves(5)
++	rr := &roundRobin{all: honest, nA: 4, nB: 5}
++	g := newGuard(rr, &mockLocalTree{leaves: honest}, 0)
++	err := g.Check(context.Background(), paramsWithDeposits(0, 1, 2, 3))
++	require.ErrorIs(t, err, ErrExitRootMismatch)
++	require.Equal(t, 6, rr.n)
++}
++
++// First read refuses, second read errors -> error, not a refusal
++func TestCheck_SecondReadErrorIsNotARefusal(t *testing.T) {
++	honest := leaves(5)
++	differing := append([]common.Hash{}, honest...)
++	differing[3] = common.HexToHash("0xdead")
++	rr := &roundRobin{all: honest, nA: 5, nB: 5, err: errors.New("rpc down"), errAt: 4}
++	g := newGuard(rr, &mockLocalTree{leaves: differing}, 0)
++	err := g.Check(context.Background(), paramsWithDeposits(0, 1, 2, 3, 4))
++	require.ErrorContains(t, err, "rpc down")
++	require.NotErrorIs(t, err, ErrExitRootMismatch)
++}
++
++// Real differing leaf while the bridge moves between the two reads -> still refused after exactly two reads
++func TestCheck_DifferingLeafIsRefusedWhenTheBridgeMovesBetweenReads(t *testing.T) {
++	all := leaves(6)
++	differing := append([]common.Hash{}, all...)
++	differing[2] = common.HexToHash("0xdead")
++	bridge := &mockL2Bridge{leaves: all[:5]}
++	bridge.onDepositCount = func(b *mockL2Bridge, call int) {
++		if call == 3 {
++			b.leaves = all
++		}
++	}
++	g := newGuard(bridge, &mockLocalTree{leaves: differing}, 0)
++	err := g.Check(context.Background(), paramsWithDeposits(0, 1, 2, 3, 4))
++	require.ErrorIs(t, err, ErrExitRootMismatch)
++	require.Equal(t, 4, bridge.calls)
++}
++
++// Cancel during the confirm wait -> context error, not a refusal
++func TestCheck_CancelDuringConfirmWaitIsNotARefusal(t *testing.T) {
++	honest := leaves(5)
++	differing := append([]common.Hash{}, honest...)
++	differing[3] = common.HexToHash("0xdead")
++	ctx, cancel := context.WithCancel(context.Background())
++	local := &mockLocalTree{leaves: differing, onCall: func(_ *mockLocalTree, call int) {
++		if call == 1 {
++			cancel()
++		}
++	}}
++	g := newGuard(&mockL2Bridge{leaves: honest}, local, 0)
++	g.cfg.RetryInterval = time.Hour
++	err := g.Check(ctx, paramsWithDeposits(0, 1, 2, 3, 4))
++	require.ErrorIs(t, err, context.Canceled)
++	require.NotErrorIs(t, err, ErrExitRootMismatch)
++}
+diff --git a/aggsender/exitrootguard/guard_test.go b/aggsender/exitrootguard/guard_test.go
+new file mode 100644
+index 0000000..a05e791
+--- /dev/null
++++ b/aggsender/exitrootguard/guard_test.go
+@@ -0,0 +1,311 @@
++package exitrootguard
++
++import (
++	"context"
++	"errors"
++	"math/big"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/agglayer/aggkit/aggsender/types"
++	"github.com/agglayer/aggkit/bridgesync"
++	"github.com/agglayer/aggkit/db"
++	"github.com/agglayer/aggkit/log"
++	treetypes "github.com/agglayer/aggkit/tree/types"
++	"github.com/ethereum/go-ethereum/accounts/abi/bind"
++	"github.com/ethereum/go-ethereum/common"
++	"github.com/ethereum/go-ethereum/crypto"
++	"github.com/stretchr/testify/require"
++)
++
++// mockL2Bridge is a mock of the L2 bridge contract: an append-only list of leaves.
++// The root after n leaves is a hash chain over the leaves (the guard treats roots as opaque).
++type mockL2Bridge struct {
++	mu     sync.Mutex
++	leaves []common.Hash
++	// onDepositCount, if set, runs before each depositCount() answer (to simulate concurrent deposits)
++	onDepositCount func(b *mockL2Bridge, call int)
++	calls          int
++	err            error
++	// rootOverride, if set, may replace the getRoot() answer (call is 1-based); countOverride the depositCount() one
++	rootOverride  func(call int) (common.Hash, bool)
++	countOverride func(call int) (int64, bool)
++	rootCalls     int
++}
++
++func (m *mockL2Bridge) DepositCount(*bind.CallOpts) (*big.Int, error) {
++	m.calls++
++	if m.onDepositCount != nil {
++		m.onDepositCount(m, m.calls)
++	}
++	if m.err != nil {
++		return nil, m.err
++	}
++	if m.countOverride != nil {
++		if n, ok := m.countOverride(m.calls); ok {
++			return big.NewInt(n), nil
++		}
++	}
++	return big.NewInt(int64(len(m.leaves))), nil
++}
++
++func (m *mockL2Bridge) GetRoot(*bind.CallOpts) ([32]byte, error) {
++	if m.err != nil {
++		return [32]byte{}, m.err
++	}
++	m.rootCalls++
++	if m.rootOverride != nil {
++		if r, ok := m.rootOverride(m.rootCalls); ok {
++			return r, nil
++		}
++	}
++	roots := rootsOf(m.leaves)
++	if len(roots) == 0 {
++		return [32]byte{}, nil
++	}
++	return roots[len(roots)-1], nil
++}
++
++// rootsOf returns the root after each leaf: roots[i] is the root of the tree with i+1 leaves
++func rootsOf(leaves []common.Hash) []common.Hash {
++	roots := make([]common.Hash, 0, len(leaves))
++	prev := common.Hash{}
++	for _, leaf := range leaves {
++		prev = crypto.Keccak256Hash(prev.Bytes(), leaf.Bytes())
++		roots = append(roots, prev)
++	}
++	return roots
++}
++
++// mockLocalTree is AggKit's local exit tree, built from the leaves its syncer saw
++type mockLocalTree struct {
++	mu     sync.Mutex
++	leaves []common.Hash
++	calls  int
++	// onCall, if set, runs before each read
++	onCall func(t *mockLocalTree, call int)
++}
++
++func (m *mockLocalTree) GetExitRootByIndex(_ context.Context, index uint32) (treetypes.Root, error) {
++	m.mu.Lock()
++	defer m.mu.Unlock()
++	m.calls++
++	if m.onCall != nil {
++		m.onCall(m, m.calls)
++	}
++	roots := rootsOf(m.leaves)
++	if int(index) >= len(roots) {
++		return treetypes.Root{}, db.ErrNotFound
++	}
++	return treetypes.Root{Hash: roots[index], Index: index}, nil
++}
++
++func leaves(n int) []common.Hash {
++	out := make([]common.Hash, n)
++	for i := range out {
++		out[i] = common.BigToHash(big.NewInt(int64(i + 1)))
++	}
++	return out
++}
++
++func paramsWithDeposits(counts ...uint32) *types.CertificateBuildParams {
++	bridges := make([]bridgesync.Bridge, 0, len(counts))
++	for _, c := range counts {
++		bridges = append(bridges, bridgesync.Bridge{DepositCount: c})
++	}
++	return &types.CertificateBuildParams{Bridges: bridges}
++}
++
++func newGuard(bridge BridgeStateReader, local LocalExitTree, maxWait time.Duration) *ExitRootGuard {
++	return NewWithReader(log.WithFields("test", "exitrootguard"), bridge, local,
++		Config{MaxWait: maxWait, RetryInterval: time.Millisecond})
++}
++
++func TestCheck_HonestCertificatePasses(t *testing.T) {
++	honest := leaves(5)
++	bridge := &mockL2Bridge{leaves: honest}
++	local := &mockLocalTree{leaves: honest}
++	g := newGuard(bridge, local, 0)
++
++	// exits 0..4 of 5 deposits, and also a certificate that stops before the last deposit
++	require.NoError(t, g.Check(context.Background(), paramsWithDeposits(0, 1, 2, 3, 4)))
++	require.NoError(t, g.Check(context.Background(), paramsWithDeposits(0, 1, 2)))
++}
++
++func TestCheck_NoBridgeExitsPasses(t *testing.T) {
++	bridge := &mockL2Bridge{err: errors.New("must not be called")}
++	g := newGuard(bridge, &mockLocalTree{}, 0)
++	require.NoError(t, g.Check(context.Background(), &types.CertificateBuildParams{}))
++	require.NoError(t, g.Check(context.Background(), nil))
++	require.Zero(t, bridge.calls)
++}
++
++func TestCheck_LocalLeafBeyondDepositCountIsRefused(t *testing.T) {
++	honest := leaves(5)
++	extra := common.HexToHash("0xdead")
++	bridge := &mockL2Bridge{leaves: honest}
++	// the local tree has a leaf 5 which the bridge does not have
++	local := &mockLocalTree{leaves: append(append([]common.Hash{}, honest...), extra)}
++	g := newGuard(bridge, local, 0)
++
++	err := g.Check(context.Background(), paramsWithDeposits(0, 1, 2, 3, 4, 5))
++	require.ErrorIs(t, err, ErrDepositBeyondBridge)
++	require.NotErrorIs(t, err, ErrLocalTreeBehind)
++}
++
++func TestCheck_LocalLeafDifferingFromBridgeIsRefused(t *testing.T) {
++	honest := leaves(5)
++	differingLocal := append([]common.Hash{}, honest...)
++	differingLocal[3] = common.HexToHash("0xdead") // same count, a leaf that differs from the bridge's
++	bridge := &mockL2Bridge{leaves: honest}
++	local := &mockLocalTree{leaves: differingLocal}
++	g := newGuard(bridge, local, 0)
++
++	// even a certificate whose exits stop before the differing leaf is refused: the local tree is not the bridge's
++	err := g.Check(context.Background(), paramsWithDeposits(0, 1, 2, 3, 4))
++	require.ErrorIs(t, err, ErrExitRootMismatch)
++	err = g.Check(context.Background(), paramsWithDeposits(0, 1, 2))
++	require.ErrorIs(t, err, ErrExitRootMismatch)
++}
++
++func TestCheck_ExtraLocalLeafAtDIsIgnoredWhenCertStopsBefore(t *testing.T) {
++	// the certificate stops at a deposit the bridge has, the local tree has an extra leaf at index D.
++	// The root of the first D leaves is still the bridge's, so the certificate (which has no exit at D) passes.
++	honest := leaves(5)
++	bridge := &mockL2Bridge{leaves: honest}
++	local := &mockLocalTree{leaves: append(append([]common.Hash{}, honest...), common.HexToHash("0xdead"))}
++	g := newGuard(bridge, local, 0)
++	require.NoError(t, g.Check(context.Background(), paramsWithDeposits(0, 1, 2)))
++}
++
++func TestCheck_LaggingLocalTreeWaitsThenPasses(t *testing.T) {
++	honest := leaves(5)
++	bridge := &mockL2Bridge{leaves: honest}
++	local := &mockLocalTree{leaves: honest[:3]}
++	// the syncer catches up on the 4th read
++	local.onCall = func(m *mockLocalTree, call int) {
++		if call == 4 {
++			m.leaves = honest
++		}
++	}
++	g := newGuard(bridge, local, 5*time.Second)
++
++	require.NoError(t, g.Check(context.Background(), paramsWithDeposits(0, 1, 2)))
++	require.GreaterOrEqual(t, local.calls, 4)
++}
++
++func TestCheck_LaggingLocalTreeThatNeverCatchesUpIsNotARefusal(t *testing.T) {
++	honest := leaves(5)
++	bridge := &mockL2Bridge{leaves: honest}
++	local := &mockLocalTree{leaves: honest[:3]}
++	g := newGuard(bridge, local, 20*time.Millisecond)
++
++	err := g.Check(context.Background(), paramsWithDeposits(0, 1, 2))
++	require.ErrorIs(t, err, ErrLocalTreeBehind)
++	require.NotErrorIs(t, err, ErrExitRootMismatch)
++	require.NotErrorIs(t, err, ErrDepositBeyondBridge)
++}
++
++func TestCheck_WaitStopsOnContextCancel(t *testing.T) {
++	honest := leaves(5)
++	ctx, cancel := context.WithCancel(context.Background())
++	local := &mockLocalTree{leaves: honest[:3]}
++	local.onCall = func(_ *mockLocalTree, call int) {
++		if call == 2 {
++			cancel()
++		}
++	}
++	g := newGuard(&mockL2Bridge{leaves: honest}, local, time.Minute)
++	err := g.Check(ctx, paramsWithDeposits(0, 1, 2))
++	require.ErrorIs(t, err, context.Canceled)
++}
++
++func TestCheck_InconsistentPairOnceIsNotARefusal(t *testing.T) {
++	honest := leaves(5)
++	bridge := &mockL2Bridge{leaves: honest[:4]}
++	// the first getRoot comes from a node that is one deposit ahead of the one that answers depositCount
++	bridge.rootOverride = func(call int) (common.Hash, bool) {
++		if call == 1 {
++			return rootsOf(honest)[4], true
++		}
++		return common.Hash{}, false
++	}
++	local := &mockLocalTree{leaves: honest[:4]}
++	g := newGuard(bridge, local, 0)
++
++	require.NoError(t, g.Check(context.Background(), paramsWithDeposits(0, 1, 2, 3)))
++	// first read (2 depositCount calls) gives the inconsistent pair, the confirming read (2) is consistent
++	require.Equal(t, 4, bridge.calls)
++}
++
++func TestCheck_InconsistentDepositCountOnceIsNotARefusal(t *testing.T) {
++	honest := leaves(5)
++	// the first depositCount answer comes from a node that is behind: 3 instead of 5
++	bridge := &mockL2Bridge{leaves: honest, countOverride: func(call int) (int64, bool) {
++		if call <= 2 {
++			return 3, true
++		}
++		return 0, false
++	}}
++	g := newGuard(bridge, &mockLocalTree{leaves: honest}, 0)
++	require.NoError(t, g.Check(context.Background(), paramsWithDeposits(0, 1, 2, 3, 4)))
++}
++
++func TestCheck_RefusalIsConfirmedByASecondRead(t *testing.T) {
++	honest := leaves(5)
++	differing := append([]common.Hash{}, honest...)
++	differing[3] = common.HexToHash("0xdead")
++	bridge := &mockL2Bridge{leaves: honest}
++	g := newGuard(bridge, &mockLocalTree{leaves: differing}, 0)
++
++	require.ErrorIs(t, g.Check(context.Background(), paramsWithDeposits(0, 1, 2, 3, 4)), ErrExitRootMismatch)
++	require.Equal(t, 4, bridge.calls) // read twice before refusing
++}
++
++func TestCheck_DepositCountMovingBetweenReadsIsReread(t *testing.T) {
++	honest := leaves(5)
++	bridge := &mockL2Bridge{leaves: honest[:4]}
++	// a deposit lands between the first depositCount read and the second one
++	bridge.onDepositCount = func(b *mockL2Bridge, call int) {
++		if call == 2 {
++			b.leaves = honest
++		}
++	}
++	local := &mockLocalTree{leaves: honest}
++	g := newGuard(bridge, local, 0)
++
++	require.NoError(t, g.Check(context.Background(), paramsWithDeposits(0, 1, 2, 3, 4)))
++	// first read (2 calls) saw the count move, the second read (2 calls) is stable
++	require.Equal(t, 4, bridge.calls)
++}
++
++func TestCheck_DepositCountAlwaysMovingIsAnError(t *testing.T) {
++	bridge := &mockL2Bridge{leaves: leaves(1)}
++	bridge.onDepositCount = func(b *mockL2Bridge, _ int) { b.leaves = append(b.leaves, common.Hash{1}) }
++	g := newGuard(bridge, &mockLocalTree{}, 0)
++
++	err := g.Check(context.Background(), paramsWithDeposits(0))
++	require.ErrorContains(t, err, "changed in each of")
++	require.NotErrorIs(t, err, ErrExitRootMismatch)
++}
++
++func TestCheck_BridgeReadErrorIsAnErrorNotAPass(t *testing.T) {
++	bridge := &mockL2Bridge{err: errors.New("rpc down")}
++	g := newGuard(bridge, &mockLocalTree{leaves: leaves(2)}, 0)
++
++	err := g.Check(context.Background(), paramsWithDeposits(0))
++	require.ErrorContains(t, err, "rpc down")
++}
++
++func TestCheck_EmptyBridgeRefusesAnyExit(t *testing.T) {
++	g := newGuard(&mockL2Bridge{}, &mockLocalTree{leaves: leaves(1)}, 0)
++	require.ErrorIs(t, g.Check(context.Background(), paramsWithDeposits(0)), ErrDepositBeyondBridge)
++}
++
++func TestCheck_ExitsUnorderedUseTheMaximum(t *testing.T) {
++	honest := leaves(3)
++	g := newGuard(&mockL2Bridge{leaves: honest}, &mockLocalTree{leaves: honest}, 0)
++	require.ErrorIs(t, g.Check(context.Background(), paramsWithDeposits(3, 0, 1)), ErrDepositBeyondBridge)
++	require.NoError(t, g.Check(context.Background(), paramsWithDeposits(2, 0, 1)))
++}
+diff --git a/aggsender/metrics/metrics.go b/aggsender/metrics/metrics.go
+index 5db8bb1..5734812 100644
+--- a/aggsender/metrics/metrics.go
++++ b/aggsender/metrics/metrics.go
+@@ -21,6 +21,8 @@ const (
+ 	validateTime                = "validate_time"
+ 	multiSigThresholdNotReached = "multisig_threshold_not_reached"
+ 	certificateSettlementTime   = "certificate_settlement_time"
++	exitRootGuardRefused        = "exit_root_guard_refused_total"
++	exitRootGuardWaiting        = "exit_root_guard_waiting_total"
+ )
+ 
+ // Register the metrics for the aggsender package
+@@ -51,6 +53,16 @@ func Register() {
+ 			Name:      multiSigThresholdNotReached,
+ 			Help:      "Number of times multisig threshold was not reached",
+ 		},
++		{
++			Namespace: namespace,
++			Name:      exitRootGuardRefused,
++			Help:      "Number of certificates refused by the exit root guard",
++		},
++		{
++			Namespace: namespace,
++			Name:      exitRootGuardWaiting,
++			Help:      "Number of exit root checks that timed out waiting for the local exit tree",
++		},
+ 	}
+ 	prometheus.RegisterCounters(counters...)
+ 
+@@ -162,3 +174,14 @@ func ValidateTime(value float64) {
+ func MultiSigThresholdNotReached() {
+ 	prometheus.CounterInc(multiSigThresholdNotReached)
+ }
++
++// ExitRootGuardRefused increments the counter for the number of certificates refused by the exit root guard
++func ExitRootGuardRefused() {
++	prometheus.CounterInc(exitRootGuardRefused)
++}
++
++// ExitRootGuardWaiting increments the counter for the number of exit root checks
++// that timed out waiting for the local exit tree
++func ExitRootGuardWaiting() {
++	prometheus.CounterInc(exitRootGuardWaiting)
++}
+diff --git a/aggsender/validator/config.go b/aggsender/validator/config.go
+index e0038a0..00599fa 100644
+--- a/aggsender/validator/config.go
++++ b/aggsender/validator/config.go
+@@ -1,6 +1,7 @@
+ package validator
+ 
+ import (
++	"errors"
+ 	"fmt"
+ 
+ 	"github.com/agglayer/aggkit/agglayer"
+@@ -53,6 +54,14 @@ type Config struct {
+ 	// UnsetClaimsMaxLogBlockRange is the proactive max block range for eth_getLogs queries when fetching unset claims.
+ 	// 0 means disabled.
+ 	UnsetClaimsMaxLogBlockRange uint64 `mapstructure:"UnsetClaimsMaxLogBlockRange"`
++	// VerifyExitRootOnChain makes the validator verify, before signing a certificate with bridge exits, that
++	// the L2 bridge contract (AgglayerBridgeL2Addr) has every exit's deposit index and that AggKit's local exit
++	// tree has the bridge's exit root at the bridge's deposit count. A certificate that fails is not signed.
++	VerifyExitRootOnChain bool `mapstructure:"VerifyExitRootOnChain"`
++	// VerifyExitRootMaxWait is how long the check waits for the local exit tree to reach the bridge's
++	// deposit count before it gives up (and is retried later). It must be longer than the bridge syncer's
++	// lag behind the latest block, or every check ends in a retry
++	VerifyExitRootMaxWait types.Duration `mapstructure:"VerifyExitRootMaxWait"`
+ 	// GlobalExitRootL1Addr is the address of the GlobalExitRootManager contract on L1
+ 	GlobalExitRootL1Addr ethCommon.Address `mapstructure:"GlobalExitRootL1Addr"`
+ 	// BlockFinalityForL1InfoTree indicates the block finality to use when querying for L1InfoRoot to use
+@@ -104,5 +113,14 @@ func (c *Config) Validate() error {
+ 		return fmt.Errorf("invalid BlockFinalityForL1InfoTree configuration: %w", err)
+ 	}
+ 
++	if c.VerifyExitRootOnChain {
++		if c.AgglayerBridgeL2Addr == aggkitcommon.ZeroAddress {
++			return errors.New("VerifyExitRootOnChain requires AgglayerBridgeL2Addr")
++		}
++		if c.VerifyExitRootMaxWait.Duration < 0 {
++			return fmt.Errorf("invalid VerifyExitRootMaxWait: %s", c.VerifyExitRootMaxWait.Duration)
++		}
++	}
++
+ 	return nil
+ }
+diff --git a/aggsender/validator/exit_root_checker_test.go b/aggsender/validator/exit_root_checker_test.go
+new file mode 100644
+index 0000000..cd428a4
+--- /dev/null
++++ b/aggsender/validator/exit_root_checker_test.go
+@@ -0,0 +1,50 @@
++package validator
++
++import (
++	"context"
++	"errors"
++	"testing"
++
++	agglayertypes "github.com/agglayer/aggkit/agglayer/types"
++	"github.com/agglayer/aggkit/aggsender/types"
++	bridgesynctypes "github.com/agglayer/aggkit/bridgesync/types"
++	"github.com/stretchr/testify/mock"
++	"github.com/stretchr/testify/require"
++)
++
++type exitRootCheckerStub struct {
++	err    error
++	called int
++}
++
++func (s *exitRootCheckerStub) Check(_ context.Context, _ *types.CertificateBuildParams) error {
++	s.called++
++	return s.err
++}
++
++func TestValidateCertificate_ExitRootCheckerRefusesBeforeBuilding(t *testing.T) {
++	testData := newTestDataCertificateValidator(t)
++	checker := &exitRootCheckerStub{err: errors.New("local exit root differs from the L2 bridge exit root")}
++	testData.sut.WithExitRootChecker(checker)
++
++	testData.mockCertQuerier.EXPECT().GetLastSettledCertificateToBlock(testData.ctx, mock.Anything).Return(uint64(0), nil)
++	testData.mockCertQuerier.EXPECT().GetNewCertificateToBlock(testData.ctx, mock.Anything).Return(uint64(10), nil)
++	testData.mockCertQuerier.EXPECT().CalculateCertificateType(mock.Anything, uint64(10)).Return(types.CertificateTypePP)
++	testData.mockL1InfoTreeQuerier.EXPECT().
++		GetL1InfoRootByLeafIndex(testData.ctx, uint32(9)).Return(&testTreeRootIndex9, nil).Maybe()
++	testData.mockFlow.EXPECT().
++		GenerateBuildParams(testData.ctx, mock.Anything).Return(&types.CertificateBuildParams{}, nil)
++	// BuildCertificate is not expected: the mock fails the test if the validator goes on after the refusal
++
++	err := testData.sut.ValidateCertificate(testData.ctx, types.VerifyIncomingRequest{
++		Certificate: &agglayertypes.Certificate{
++			Height:              0,
++			L1InfoTreeLeafCount: 10,
++			PrevLocalExitRoot:   bridgesynctypes.EmptyLER,
++		},
++		PreviousCertificate: nil,
++		LastL2BlockInCert:   10,
++	})
++	require.ErrorContains(t, err, "failed exit root check against the L2 bridge")
++	require.Equal(t, 1, checker.called)
++}
+diff --git a/aggsender/validator/validate_certificate.go b/aggsender/validator/validate_certificate.go
+index 124690d..c3e2259 100644
+--- a/aggsender/validator/validate_certificate.go
++++ b/aggsender/validator/validate_certificate.go
+@@ -24,6 +24,12 @@ type L1InfoTreeRootByLeafQuerier interface {
+ 	GetL1InfoRootByLeafIndex(ctx context.Context, leafCount uint32) (*treetypes.Root, error)
+ }
+ 
++// ExitRootChecker checks the exit tree of a certificate against the L2 bridge contract
++type ExitRootChecker interface {
++	// Check returns an error if the certificate must not be signed
++	Check(ctx context.Context, params *types.CertificateBuildParams) error
++}
++
+ // CertificateValidator is a object to validate a certificate
+ type CertificateValidator struct {
+ 	log                   aggkitcommon.Logger
+@@ -31,6 +37,8 @@ type CertificateValidator struct {
+ 	l1InfoTreeDataQuerier L1InfoTreeRootByLeafQuerier
+ 	certQuerier           types.CertificateQuerier
+ 	initialLER            common.Hash
++	// exitRootChecker is optional (nil means no check against the L2 bridge contract)
++	exitRootChecker ExitRootChecker
+ }
+ 
+ func NewAggsenderValidator(logger aggkitcommon.Logger,
+@@ -47,6 +55,12 @@ func NewAggsenderValidator(logger aggkitcommon.Logger,
+ 	}
+ }
+ 
++// WithExitRootChecker sets the check of the certificate's exit tree against the L2 bridge contract
++func (a *CertificateValidator) WithExitRootChecker(checker ExitRootChecker) *CertificateValidator {
++	a.exitRootChecker = checker
++	return a
++}
++
+ // ValidateCertificate validates the incoming certificate against the previous one.
+ func (a *CertificateValidator) ValidateCertificate(ctx context.Context, params types.VerifyIncomingRequest) error {
+ 	if params.Certificate == nil {
+@@ -87,6 +101,13 @@ func (a *CertificateValidator) ValidateCertificate(ctx context.Context, params t
+ 		return fmt.Errorf("failed flow.GenerateBuildParams: %w", err)
+ 	}
+ 
++	// Check the exit tree against the L2 bridge contract (the bridges come from our own syncers)
++	if a.exitRootChecker != nil {
++		if err := a.exitRootChecker.Check(ctx, buildParams); err != nil {
++			return fmt.Errorf("failed exit root check against the L2 bridge: %w", err)
++		}
++	}
++
+ 	// Build the certificate
+ 	certificate, err := a.flow.BuildCertificate(ctx, buildParams)
+ 	if err != nil {
+diff --git a/aggsender/validator/validator_client.go b/aggsender/validator/validator_client.go
+index a4dc79c..3c18a99 100644
+--- a/aggsender/validator/validator_client.go
++++ b/aggsender/validator/validator_client.go
+@@ -2,7 +2,9 @@ package validator
+ 
+ import (
+ 	"context"
++	"errors"
+ 	"fmt"
++	"time"
+ 
+ 	nodev1 "buf.build/gen/go/agglayer/agglayer/protocolbuffers/go/agglayer/node/types/v1"
+ 	typesv1 "buf.build/gen/go/agglayer/interop/protocolbuffers/go/agglayer/interop/types/v1"
+@@ -10,6 +12,7 @@ import (
+ 	agglayertypes "github.com/agglayer/aggkit/agglayer/types"
+ 	"github.com/agglayer/aggkit/aggsender/types"
+ 	v1 "github.com/agglayer/aggkit/aggsender/validator/proto/v1"
++	aggkitcommon "github.com/agglayer/aggkit/common"
+ 	"github.com/agglayer/aggkit/grpc"
+ 	"github.com/ethereum/go-ethereum/common"
+ 	"google.golang.org/protobuf/types/known/emptypb"
+@@ -38,7 +41,28 @@ func NewValidatorClient(cfg *grpc.ClientConfig) (*ValidatorClient, error) {
+ 	}, nil
+ }
+ 
++// requestTimeout returns the configured per-request deadline, or 0 when none is configured
++func (v *ValidatorClient) requestTimeout() time.Duration {
++	if v.grpcClientCfg == nil {
++		return 0
++	}
++	return v.grpcClientCfg.RequestTimeout.Duration
++}
++
++// withRequestTimeout bounds a validator request by the configured RequestTimeout (the lazy dial included),
++// so a validator that never answers returns an error instead of blocking the caller forever.
++// A zero (unset) timeout leaves the context as it is.
++func (v *ValidatorClient) withRequestTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
++	if timeout := v.requestTimeout(); timeout > 0 {
++		return context.WithTimeout(ctx, timeout)
++	}
++	return ctx, func() {}
++}
++
+ func (v *ValidatorClient) HealthCheck(ctx context.Context) (*types.HealthCheckResponse, error) {
++	ctx, cancel := v.withRequestTimeout(ctx)
++	defer cancel()
++
+ 	response, err := v.client.HealthCheck(ctx, &emptypb.Empty{})
+ 	if err != nil {
+ 		return nil, fmt.Errorf("aggsender validator failed to get status: %w", err)
+@@ -62,6 +86,9 @@ func (v *ValidatorClient) ValidateCertificate(
+ 		return nil, err
+ 	}
+ 
++	ctx, cancel := v.withRequestTimeout(ctx)
++	defer cancel()
++
+ 	response, err := v.client.ValidateCertificate(ctx, &v1.ValidateCertificateRequest{
+ 		PreviousCertificateId: certIDToProtoNullable(previousCertificateID),
+ 		Certificate:           protoCert,
+@@ -72,7 +99,18 @@ func (v *ValidatorClient) ValidateCertificate(
+ 		return nil, fmt.Errorf("aggsender validator failed to successfully validate certificate: %w", err)
+ 	}
+ 
+-	return response.Signature.Value, nil
++	if response.GetSignature() == nil {
++		return nil, errors.New("aggsender validator returned a response without signature")
++	}
++
++	signature := response.GetSignature().GetValue()
++	// fail at the client boundary with a clear message instead of relying on later checks
++	if len(signature) != aggkitcommon.SignatureSize {
++		return nil, fmt.Errorf("aggsender validator returned a signature of invalid length: expected %d bytes, got %d",
++			aggkitcommon.SignatureSize, len(signature))
++	}
++
++	return signature, nil
+ }
+ 
+ // certIDToProtoNullable converts a common.Hash pointer to a nodev1.CertificateId proto message.
+diff --git a/aggsender/validator/validator_client_test.go b/aggsender/validator/validator_client_test.go
+index f60613d..27b0af1 100644
+--- a/aggsender/validator/validator_client_test.go
++++ b/aggsender/validator/validator_client_test.go
+@@ -12,6 +12,7 @@ import (
+ 	"github.com/agglayer/aggkit/aggsender/mocks"
+ 	v1 "github.com/agglayer/aggkit/aggsender/validator/proto/v1"
+ 	bridgetypes "github.com/agglayer/aggkit/bridgesync/types"
++	aggkitcommon "github.com/agglayer/aggkit/common"
+ 	"github.com/ethereum/go-ethereum/common"
+ 	"github.com/stretchr/testify/require"
+ )
+@@ -86,6 +87,21 @@ func TestClient_ValidateCertificate(t *testing.T) {
+ 		},
+ 	}
+ 
++	validSignature := make([]byte, aggkitcommon.SignatureSize)
++	for i := range validSignature {
++		validSignature[i] = byte(i + 1)
++	}
++
++	protoRequest := func(t *testing.T, prev *common.Hash) *v1.ValidateCertificateRequest {
++		t.Helper()
++		protoCert, err := agglayergrpc.ConvertCertToProtoCertificate(certificate)
++		require.NoError(t, err)
++		return &v1.ValidateCertificateRequest{
++			PreviousCertificateId: certIDToProtoNullable(prev),
++			Certificate:           protoCert,
++		}
++	}
++
+ 	testCases := []struct {
+ 		name                  string
+ 		previousCertificateID *common.Hash
+@@ -115,6 +131,60 @@ func TestClient_ValidateCertificate(t *testing.T) {
+ 			},
+ 			expectedError: "aggsender validator failed to successfully validate certificate: some error",
+ 		},
++		{
++			name:                  "response without signature",
++			previousCertificateID: &prevCertHash,
++			certificate:           certificate,
++			mockFn: func(mockClient *mocks.AggsenderValidatorClient) {
++				mockClient.EXPECT().ValidateCertificate(ctx, protoRequest(t, &prevCertHash)).
++					Return(&v1.ValidateCertificateResponse{}, nil)
++			},
++			expectedError: "response without signature",
++		},
++		{
++			name:                  "nil response",
++			previousCertificateID: &prevCertHash,
++			certificate:           certificate,
++			mockFn: func(mockClient *mocks.AggsenderValidatorClient) {
++				mockClient.EXPECT().ValidateCertificate(ctx, protoRequest(t, &prevCertHash)).
++					Return(nil, nil)
++			},
++			expectedError: "response without signature",
++		},
++		{
++			name:                  "signature too short",
++			previousCertificateID: &prevCertHash,
++			certificate:           certificate,
++			mockFn: func(mockClient *mocks.AggsenderValidatorClient) {
++				mockClient.EXPECT().ValidateCertificate(ctx, protoRequest(t, &prevCertHash)).
++					Return(&v1.ValidateCertificateResponse{
++						Signature: &typesv1.FixedBytes65{Value: validSignature[:64]},
++					}, nil)
++			},
++			expectedError: "invalid length: expected 65 bytes, got 64",
++		},
++		{
++			name:                  "signature too long",
++			previousCertificateID: &prevCertHash,
++			certificate:           certificate,
++			mockFn: func(mockClient *mocks.AggsenderValidatorClient) {
++				mockClient.EXPECT().ValidateCertificate(ctx, protoRequest(t, &prevCertHash)).
++					Return(&v1.ValidateCertificateResponse{
++						Signature: &typesv1.FixedBytes65{Value: append(append([]byte{}, validSignature...), 0)},
++					}, nil)
++			},
++			expectedError: "invalid length: expected 65 bytes, got 66",
++		},
++		{
++			name:                  "empty signature value",
++			previousCertificateID: &prevCertHash,
++			certificate:           certificate,
++			mockFn: func(mockClient *mocks.AggsenderValidatorClient) {
++				mockClient.EXPECT().ValidateCertificate(ctx, protoRequest(t, &prevCertHash)).
++					Return(&v1.ValidateCertificateResponse{Signature: &typesv1.FixedBytes65{}}, nil)
++			},
++			expectedError: "invalid length: expected 65 bytes, got 0",
++		},
+ 		{
+ 			name:                  "Valid certificate - no previous certificate",
+ 			previousCertificateID: nil,
+@@ -127,7 +197,7 @@ func TestClient_ValidateCertificate(t *testing.T) {
+ 					PreviousCertificateId: nil,
+ 					Certificate:           protoCert,
+ 				}).Return(&v1.ValidateCertificateResponse{
+-					Signature: &typesv1.FixedBytes65{Value: []byte("valid-signature")},
++					Signature: &typesv1.FixedBytes65{Value: validSignature},
+ 				}, nil)
+ 			},
+ 			expectedError: "",
+@@ -144,7 +214,7 @@ func TestClient_ValidateCertificate(t *testing.T) {
+ 					PreviousCertificateId: certIDToProtoNullable(&prevCertHash),
+ 					Certificate:           protoCert,
+ 				}).Return(&v1.ValidateCertificateResponse{
+-					Signature: &typesv1.FixedBytes65{Value: []byte("valid-signature")},
++					Signature: &typesv1.FixedBytes65{Value: validSignature},
+ 				}, nil)
+ 			},
+ 			expectedError: "",
+@@ -169,7 +239,7 @@ func TestClient_ValidateCertificate(t *testing.T) {
+ 				require.ErrorContains(t, err, tc.expectedError)
+ 			} else {
+ 				require.NoError(t, err)
+-				require.NotNil(t, signature)
++				require.Equal(t, validSignature, signature)
+ 			}
+ 
+ 			mockClient.AssertExpectations(t)
+diff --git a/aggsender/validator/validator_client_timeout_test.go b/aggsender/validator/validator_client_timeout_test.go
+new file mode 100644
+index 0000000..7745d77
+--- /dev/null
++++ b/aggsender/validator/validator_client_timeout_test.go
+@@ -0,0 +1,185 @@
++package validator
++
++import (
++	"context"
++	"net"
++	"testing"
++	"time"
++
++	typesv1 "buf.build/gen/go/agglayer/interop/protocolbuffers/go/agglayer/interop/types/v1"
++	agglayertypes "github.com/agglayer/aggkit/agglayer/types"
++	"github.com/agglayer/aggkit/aggsender/mocks"
++	v1 "github.com/agglayer/aggkit/aggsender/validator/proto/v1"
++	aggkitcommon "github.com/agglayer/aggkit/common"
++	"github.com/agglayer/aggkit/config/types"
++	aggkitgrpc "github.com/agglayer/aggkit/grpc"
++	"github.com/stretchr/testify/mock"
++	"github.com/stretchr/testify/require"
++	"google.golang.org/grpc"
++	"google.golang.org/grpc/codes"
++	"google.golang.org/grpc/status"
++	"google.golang.org/protobuf/types/known/emptypb"
++)
++
++// hangingValidatorServer never answers a request until the caller gives up
++type hangingValidatorServer struct {
++	v1.UnimplementedAggsenderValidatorServer
++}
++
++func (hangingValidatorServer) HealthCheck(ctx context.Context, _ *emptypb.Empty) (*v1.HealthCheckResponse, error) {
++	<-ctx.Done()
++	return nil, ctx.Err()
++}
++
++func (hangingValidatorServer) ValidateCertificate(
++	ctx context.Context, _ *v1.ValidateCertificateRequest) (*v1.ValidateCertificateResponse, error) {
++	<-ctx.Done()
++	return nil, ctx.Err()
++}
++
++// startHangingValidator starts a gRPC validator that never answers and returns its address
++func startHangingValidator(t *testing.T) string {
++	t.Helper()
++
++	lis, err := net.Listen("tcp", "127.0.0.1:0")
++	require.NoError(t, err)
++
++	server := grpc.NewServer()
++	v1.RegisterAggsenderValidatorServer(server, hangingValidatorServer{})
++	go func() { _ = server.Serve(lis) }()
++	t.Cleanup(server.Stop)
++
++	return lis.Addr().String()
++}
++
++func testClientConfig(url string, requestTimeout time.Duration) *aggkitgrpc.ClientConfig {
++	cfg := aggkitgrpc.DefaultConfig()
++	cfg.URL = url
++	cfg.Retry = nil
++	cfg.RequestTimeout = types.NewDuration(requestTimeout)
++	return cfg
++}
++
++func TestValidatorClient_HungValidatorReturnsAfterRequestTimeout(t *testing.T) {
++	t.Parallel()
++
++	const requestTimeout = 300 * time.Millisecond
++
++	client, err := NewValidatorClient(testClientConfig(startHangingValidator(t), requestTimeout))
++	require.NoError(t, err)
++
++	t.Run("ValidateCertificate", func(t *testing.T) {
++		start := time.Now()
++		_, err := client.ValidateCertificate(context.Background(), nil, &agglayertypes.Certificate{}, 1)
++		elapsed := time.Since(start)
++
++		require.Error(t, err)
++		require.Equal(t, codes.DeadlineExceeded, status.Code(errorsUnwrapToStatus(err)))
++		require.GreaterOrEqual(t, elapsed, requestTimeout)
++		require.Less(t, elapsed, 10*requestTimeout)
++	})
++
++	t.Run("HealthCheck", func(t *testing.T) {
++		start := time.Now()
++		_, err := client.HealthCheck(context.Background())
++		elapsed := time.Since(start)
++
++		require.Error(t, err)
++		require.Equal(t, codes.DeadlineExceeded, status.Code(errorsUnwrapToStatus(err)))
++		require.Less(t, elapsed, 10*requestTimeout)
++	})
++}
++
++func TestValidatorClient_UnreachableValidatorReturnsAfterRequestTimeout(t *testing.T) {
++	t.Parallel()
++
++	// a listener that accepts the TCP connection but never speaks HTTP/2, so the dial never completes
++	lis, err := net.Listen("tcp", "127.0.0.1:0")
++	require.NoError(t, err)
++	t.Cleanup(func() { _ = lis.Close() })
++	go func() {
++		for {
++			conn, err := lis.Accept()
++			if err != nil {
++				return
++			}
++			t.Cleanup(func() { _ = conn.Close() })
++		}
++	}()
++
++	const requestTimeout = 300 * time.Millisecond
++	cfg := testClientConfig(lis.Addr().String(), requestTimeout)
++	cfg.MinConnectTimeout = types.NewDuration(time.Minute)
++	client, err := NewValidatorClient(cfg)
++	require.NoError(t, err)
++
++	start := time.Now()
++	_, err = client.ValidateCertificate(context.Background(), nil, &agglayertypes.Certificate{}, 1)
++	require.Error(t, err)
++	require.Less(t, time.Since(start), 10*requestTimeout)
++}
++
++func TestValidatorClient_RequestTimeoutAppliedToContext(t *testing.T) {
++	t.Parallel()
++
++	signature := make([]byte, aggkitcommon.SignatureSize)
++
++	tests := []struct {
++		name         string
++		cfg          *aggkitgrpc.ClientConfig
++		wantDeadline bool
++	}{
++		{
++			name:         "configured timeout sets a deadline",
++			cfg:          testClientConfig("127.0.0.1:1", 30*time.Second),
++			wantDeadline: true,
++		},
++		{
++			name:         "zero timeout keeps the context unbounded",
++			cfg:          testClientConfig("127.0.0.1:1", 0),
++			wantDeadline: false,
++		},
++		{
++			name:         "nil config keeps the context unbounded",
++			cfg:          nil,
++			wantDeadline: false,
++		},
++	}
++
++	for _, tc := range tests {
++		t.Run(tc.name, func(t *testing.T) {
++			t.Parallel()
++
++			mockClient := mocks.NewAggsenderValidatorClient(t)
++			mockClient.EXPECT().ValidateCertificate(mock.Anything, mock.Anything).
++				Run(func(ctx context.Context, _ *v1.ValidateCertificateRequest, _ ...grpc.CallOption) {
++					deadline, ok := ctx.Deadline()
++					require.Equal(t, tc.wantDeadline, ok)
++					if ok {
++						require.WithinDuration(t, time.Now().Add(30*time.Second), deadline, 5*time.Second)
++					}
++				}).
++				Return(&v1.ValidateCertificateResponse{Signature: &typesv1.FixedBytes65{Value: signature}}, nil).Once()
++
++			client := &ValidatorClient{client: mockClient, grpcClientCfg: tc.cfg}
++			got, err := client.ValidateCertificate(context.Background(), nil, &agglayertypes.Certificate{}, 1)
++			require.NoError(t, err)
++			require.Equal(t, signature, got)
++		})
++	}
++}
++
++// errorsUnwrapToStatus returns the gRPC status error wrapped inside err
++func errorsUnwrapToStatus(err error) error {
++	for err != nil {
++		if _, ok := status.FromError(err); ok && status.Code(err) != codes.Unknown {
++			return err
++		}
++		u, ok := err.(interface{ Unwrap() error })
++		if !ok {
++			return err
++		}
++		err = u.Unwrap()
++	}
++	return err
++}
+diff --git a/aggsender/validator_poller.go b/aggsender/validator_poller.go
+index ef1b0fb..5b74d56 100644
+--- a/aggsender/validator_poller.go
++++ b/aggsender/validator_poller.go
+@@ -5,6 +5,7 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"math/big"
++	"runtime/debug"
+ 	"sync"
+ 	"time"
+ 
+@@ -168,7 +169,7 @@ func (vp *validatorPoller) executeValidation(
+ 			default:
+ 			}
+ 			timeStart := time.Now()
+-			signature, err := vp.getSignatureFromValidator(ctx, validator, cert, lastL2BlockInCert)
++			signature, err := vp.safeGetSignatureFromValidator(ctx, validator, cert, lastL2BlockInCert)
+ 			resultsCh <- signResult{signature: signature, validator: validator, err: err, elapsed: time.Since(timeStart)}
+ 		}(validator)
+ 	}
+@@ -182,6 +183,27 @@ func (vp *validatorPoller) executeValidation(
+ 	return resultsCh
+ }
+ 
++// safeGetSignatureFromValidator wraps getSignatureFromValidator so that a panic caused by a single
++// validator is reported as an error of that validator instead of terminating the process
++func (vp *validatorPoller) safeGetSignatureFromValidator(
++	ctx context.Context,
++	validator types.CertificateValidateAndSigner,
++	cert *agglayertypes.Certificate,
++	lastL2BlockInCert uint64,
++) (signature []byte, err error) {
++	defer func() {
++		if r := recover(); r != nil {
++			// the validator is formatted with %v, which survives a panicking String method
++			vp.log.Errorf("recovered from panic while getting signature from validator %v: %v\n%s",
++				validator, r, debug.Stack())
++			signature = nil
++			err = fmt.Errorf("panic while getting signature from validator %v: %v", validator, r)
++		}
++	}()
++
++	return vp.getSignatureFromValidator(ctx, validator, cert, lastL2BlockInCert)
++}
++
+ // getSignatureFromValidator gets signature from validator (either self-signing or remote validation)
+ func (vp *validatorPoller) getSignatureFromValidator(
+ 	ctx context.Context,
+diff --git a/aggsender/validator_poller_test.go b/aggsender/validator_poller_test.go
+index 1284c34..e6c117b 100644
+--- a/aggsender/validator_poller_test.go
++++ b/aggsender/validator_poller_test.go
+@@ -572,6 +572,52 @@ func TestExecuteRequest(t *testing.T) {
+ 			},
+ 			expectErrSubstring: "threshold not reached",
+ 		},
++		{
++			name: "one panicking validator does not prevent reaching the threshold",
++			setupMocks: func(mockSigner *mocks.Signer) ([]types.CertificateValidateAndSigner, *big.Int) {
++				mockSigner.EXPECT().PublicAddress().Return(common.HexToAddress("0xdeadbeef"))
++
++				validators := make([]types.CertificateValidateAndSigner, 0, 3)
++				for i := 0; i < 3; i++ {
++					v := mocks.NewCertificateValidateAndSigner(t)
++					v.EXPECT().String().Return(fmt.Sprintf("validator-%d", i)).Maybe()
++					v.EXPECT().Index().Return(uint32(i)).Maybe()
++					v.EXPECT().Address().Return(common.HexToAddress(fmt.Sprintf("0x%d", i+1))).Maybe()
++					call := v.EXPECT().ValidateAndSignCertificate(mock.Anything, mock.Anything, mock.Anything)
++					if i == 0 {
++						call.Run(func(_ context.Context, _ *agglayertypes.Certificate, _ uint64) {
++							var nilPtr *int
++							_ = *nilPtr
++						}).Return(nil, nil).Maybe()
++					} else {
++						call.Return(make([]byte, aggkitcommon.SignatureSize), nil).Maybe()
++					}
++					validators = append(validators, v)
++				}
++				return validators, big.NewInt(2)
++			},
++			expectedMinSigs: 2,
++		},
++		{
++			name: "all panicking validators end in threshold not reached",
++			setupMocks: func(mockSigner *mocks.Signer) ([]types.CertificateValidateAndSigner, *big.Int) {
++				mockSigner.EXPECT().PublicAddress().Return(common.HexToAddress("0xdeadbeef"))
++
++				validators := make([]types.CertificateValidateAndSigner, 0, 2)
++				for i := 0; i < 2; i++ {
++					v := mocks.NewCertificateValidateAndSigner(t)
++					v.EXPECT().String().Return(fmt.Sprintf("validator-%d", i)).Maybe()
++					v.EXPECT().Address().Return(common.HexToAddress(fmt.Sprintf("0x%d", i+1))).Maybe()
++					v.EXPECT().ValidateAndSignCertificate(mock.Anything, mock.Anything, mock.Anything).
++						Run(func(_ context.Context, _ *agglayertypes.Certificate, _ uint64) {
++							panic("boom")
++						}).Return(nil, nil).Once()
++					validators = append(validators, v)
++				}
++				return validators, big.NewInt(1)
++			},
++			expectErrSubstring: "panic while getting signature from validator",
++		},
+ 	}
+ 
+ 	for _, tc := range tests {
+diff --git a/aggsender/validator_poller_timeout_test.go b/aggsender/validator_poller_timeout_test.go
+new file mode 100644
+index 0000000..f92607d
+--- /dev/null
++++ b/aggsender/validator_poller_timeout_test.go
+@@ -0,0 +1,178 @@
++package aggsender
++
++import (
++	"context"
++	"errors"
++	"math/big"
++	"net"
++	"os"
++	"testing"
++	"time"
++
++	agglayertypes "github.com/agglayer/aggkit/agglayer/types"
++	"github.com/agglayer/aggkit/aggsender/metrics"
++	"github.com/agglayer/aggkit/aggsender/mocks"
++	"github.com/agglayer/aggkit/aggsender/types"
++	"github.com/agglayer/aggkit/aggsender/validator"
++	v1 "github.com/agglayer/aggkit/aggsender/validator/proto/v1"
++	aggkitcommon "github.com/agglayer/aggkit/common"
++	cfgtypes "github.com/agglayer/aggkit/config/types"
++	aggkitgrpc "github.com/agglayer/aggkit/grpc"
++	"github.com/agglayer/aggkit/log"
++	"github.com/agglayer/aggkit/prometheus"
++	"github.com/ethereum/go-ethereum/common"
++	"github.com/prometheus/client_golang/prometheus/testutil"
++	"github.com/stretchr/testify/mock"
++	"github.com/stretchr/testify/require"
++	"google.golang.org/grpc"
++)
++
++// TestMain initialises the metrics before any test runs, so the tests can read the validator error counters
++// without racing with the other tests that report metrics
++func TestMain(m *testing.M) {
++	prometheus.Init()
++	metrics.Register()
++	os.Exit(m.Run())
++}
++
++// hangingValidatorService never answers a certificate validation until the caller gives up
++type hangingValidatorService struct {
++	v1.UnimplementedAggsenderValidatorServer
++}
++
++func (hangingValidatorService) ValidateCertificate(
++	ctx context.Context, _ *v1.ValidateCertificateRequest) (*v1.ValidateCertificateResponse, error) {
++	<-ctx.Done()
++	return nil, ctx.Err()
++}
++
++func startHangingValidatorService(t *testing.T) string {
++	t.Helper()
++
++	lis, err := net.Listen("tcp", "127.0.0.1:0")
++	require.NoError(t, err)
++
++	server := grpc.NewServer()
++	v1.RegisterAggsenderValidatorServer(server, hangingValidatorService{})
++	go func() { _ = server.Serve(lis) }()
++	t.Cleanup(server.Stop)
++
++	return lis.Addr().String()
++}
++
++func indexedAddress(n uint64) common.Address {
++	return common.BigToAddress(new(big.Int).SetUint64(n))
++}
++
++func okValidator(t *testing.T, index uint32) types.CertificateValidateAndSigner {
++	t.Helper()
++
++	v := mocks.NewCertificateValidateAndSigner(t)
++	v.EXPECT().String().Return("ok-validator").Maybe()
++	v.EXPECT().Index().Return(index).Maybe()
++	v.EXPECT().Address().Return(indexedAddress(1000 + uint64(index))).Maybe()
++	v.EXPECT().ValidateAndSignCertificate(mock.Anything, mock.Anything, mock.Anything).
++		Return(make([]byte, aggkitcommon.SignatureSize), nil).Maybe()
++	return v
++}
++
++func failingValidator(t *testing.T, index uint32) types.CertificateValidateAndSigner {
++	t.Helper()
++
++	v := mocks.NewCertificateValidateAndSigner(t)
++	v.EXPECT().String().Return("failing-validator").Maybe()
++	v.EXPECT().Index().Return(index).Maybe()
++	v.EXPECT().Address().Return(indexedAddress(1000 + uint64(index))).Maybe()
++	v.EXPECT().ValidateAndSignCertificate(mock.Anything, mock.Anything, mock.Anything).
++		Return(nil, errors.New("validation failed")).Maybe()
++	return v
++}
++
++func TestExecuteRequest_HungValidatorIsBoundedByRequestTimeout(t *testing.T) {
++	t.Parallel()
++
++	const requestTimeout = 400 * time.Millisecond
++
++	clientCfg := aggkitgrpc.DefaultConfig()
++	clientCfg.URL = startHangingValidatorService(t)
++	clientCfg.Retry = nil
++	clientCfg.RequestTimeout = cfgtypes.NewDuration(requestTimeout)
++
++	proposerAddr := common.HexToAddress("0xdeadbeef")
++	certificate := &agglayertypes.Certificate{NetworkID: 1, Height: 0}
++
++	newHungValidator := func(t *testing.T, address common.Address, index uint32) types.CertificateValidateAndSigner {
++		t.Helper()
++		remote, err := validator.NewRemoteValidator(clientCfg, nil, address, index)
++		require.NoError(t, err)
++		return remote
++	}
++
++	tests := []struct {
++		name         string
++		validators   func(t *testing.T, hung common.Address) []types.CertificateValidateAndSigner
++		threshold    uint64
++		expectedErr  string
++		expectedSigs int
++	}{
++		{
++			name: "threshold reached by the others while one validator hangs",
++			validators: func(t *testing.T, hung common.Address) []types.CertificateValidateAndSigner {
++				return []types.CertificateValidateAndSigner{
++					okValidator(t, 0), okValidator(t, 1), newHungValidator(t, hung, 2),
++				}
++			},
++			threshold:    2,
++			expectedSigs: 2,
++		},
++		{
++			name: "a hung validator plus a failing one no longer stalls the poller: it ends in threshold not reached",
++			validators: func(t *testing.T, hung common.Address) []types.CertificateValidateAndSigner {
++				return []types.CertificateValidateAndSigner{
++					okValidator(t, 0), failingValidator(t, 1), newHungValidator(t, hung, 2),
++				}
++			},
++			threshold:   2,
++			expectedErr: "threshold not reached: 1/2",
++		},
++	}
++
++	for i, tc := range tests {
++		hungAddr := indexedAddress(2000 + uint64(i))
++		t.Run(tc.name, func(t *testing.T) {
++			t.Parallel()
++
++			signer := mocks.NewSigner(t)
++			signer.EXPECT().PublicAddress().Return(proposerAddr).Maybe()
++			poller := NewValidatorPoller(log.WithFields("test", tc.name), nil, signer, nil, clientCfg)
++
++			validators := tc.validators(t, hungAddr)
++
++			// the test's own deadline is far above RequestTimeout: without the fix the call never returns
++			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
++			defer cancel()
++
++			start := time.Now()
++			result, err := poller.executeRequest(ctx, &types.ValidationRequest{
++				Certificate:       certificate,
++				LastL2BlockInCert: 10,
++			}, tc.threshold, validators)
++			elapsed := time.Since(start)
++
++			if tc.expectedErr != "" {
++				require.ErrorContains(t, err, tc.expectedErr)
++				// the hung validator is reported as an error, not silently dropped
++				require.ErrorContains(t, err, "DeadlineExceeded")
++				require.GreaterOrEqual(t, elapsed, requestTimeout)
++				require.Less(t, elapsed, 5*time.Second)
++
++				cv, ok := prometheus.CounterVec("validator_errors_total")
++				require.True(t, ok)
++				require.GreaterOrEqual(t, testutil.ToFloat64(cv.WithLabelValues(hungAddr.String())), float64(1))
++			} else {
++				require.NoError(t, err)
++				require.Len(t, result.Signatures, tc.expectedSigs)
++			}
++		})
++	}
++}
+diff --git a/cmd/run.go b/cmd/run.go
+index 4c5087a..7ffff4b 100644
+--- a/cmd/run.go
++++ b/cmd/run.go
+@@ -21,6 +21,7 @@ import (
+ 	"github.com/agglayer/aggkit/aggoracle/chaingersender"
+ 	"github.com/agglayer/aggkit/aggsender"
+ 	aggsendercfg "github.com/agglayer/aggkit/aggsender/config"
++	"github.com/agglayer/aggkit/aggsender/exitrootguard"
+ 	"github.com/agglayer/aggkit/aggsender/flows"
+ 	"github.com/agglayer/aggkit/aggsender/prover"
+ 	"github.com/agglayer/aggkit/aggsender/query"
+@@ -438,6 +439,18 @@ func createAggSenderValidator(ctx context.Context,
+ 		l2OriginNetwork,
+ 		logger)
+ 
++	var exitRootGuard validator.ExitRootChecker
++	if cfg.VerifyExitRootOnChain {
++		guard, err := exitrootguard.New(logger, cfg.AgglayerBridgeL2Addr, l2Client, l2BridgeSyncer,
++			exitrootguard.Config{MaxWait: cfg.VerifyExitRootMaxWait.Duration})
++		if err != nil {
++			return nil, fmt.Errorf("failed to create exit root guard: %w", err)
++		}
++		exitRootGuard = guard
++		logger.Infof("exit root guard enabled: certificates are checked against the L2 bridge %s",
++			cfg.AgglayerBridgeL2Addr.Hex())
++	}
++
+ 	return aggsender.NewAggsenderValidator(
+ 		ctx, logger, cfg,
+ 		l2ClaimSyncer,
+@@ -449,6 +462,7 @@ func createAggSenderValidator(ctx context.Context,
+ 		flowParams.InitialLER,
+ 		flowParams.Signer,
+ 		nextBlockQuerier,
++		exitRootGuard,
+ 	)
+ }
+ 
+@@ -657,7 +671,7 @@ func runL1InfoTreeSyncerIfNeeded(
+ func runL1ClientIfNeeded(ctx context.Context,
+ 	rpcClientCfg ethermanconfig.RPCClientConfig) aggkittypes.EthClienter {
+ 	// Always is required because is used to create a L1InfoTreeDataQuerier
+-	log.Debugf("dialing L1 client at: %s", rpcClientCfg.URL)
++	log.Debugf("dialing L1 client at: %s", aggkitcommon.URLSchemeHost(rpcClientCfg.URL))
+ 
+ 	if rpcClientCfg.Mode != ethermanconfig.RPCModeBasic {
+ 		log.Fatalf("only basic RPC mode is supported for L1 client, got: %s", rpcClientCfg.Mode)
+@@ -665,7 +679,7 @@ func runL1ClientIfNeeded(ctx context.Context,
+ 	logger := log.WithFields("module", "l1client")
+ 	ethClient, err := etherman.NewRPCClient(ctx, logger, rpcClientCfg)
+ 	if err != nil {
+-		log.Fatalf("failed to create client for L1 using URL: %s. Err:%v", rpcClientCfg.URL, err)
++		log.Fatalf("failed to create client for L1 using URL: %s. Err:%v", aggkitcommon.URLSchemeHost(rpcClientCfg.URL), err)
+ 	}
+ 
+ 	return ethClient
+@@ -687,7 +701,7 @@ func runL2ClientIfNeeded(ctx context.Context,
+ 	logger := log.WithFields("module", "l2client")
+ 	l2Client, err := etherman.NewRPCClient(ctx, logger, urlRPCL2)
+ 	if err != nil {
+-		log.Fatalf("failed to create client for L2 using URL: %s. Err:%v", urlRPCL2, err)
++		log.Fatalf("failed to create client for L2 using URL: %s. Err:%v", aggkitcommon.URLSchemeHost(urlRPCL2.URL), err)
+ 	}
+ 
+ 	return l2Client
+diff --git a/common/redact.go b/common/redact.go
+index 8aee7ae..1a8d1b6 100644
+--- a/common/redact.go
++++ b/common/redact.go
+@@ -1,6 +1,7 @@
+ package common
+ 
+ import (
++	"net/url"
+ 	"regexp"
+ 	"strings"
+ )
+@@ -112,3 +113,16 @@ func RedactSensitiveSlice(in []string) []string {
+ 	}
+ 	return out
+ }
++
++// URLSchemeHost returns only the scheme and host[:port] of rawURL ("https://rpc.example.com"), dropping the
++// user info, path, query and fragment, which is where RPC providers usually put their API key. It is meant
++// to identify an endpoint in log output without leaking its credentials. If rawURL can't be parsed or has
++// no scheme or host (e.g. a scheme-less "localhost:8545"), it returns RedactedURLPlaceholder.
++// A key embedded in the host name itself (a provider subdomain) is not removed.
++func URLSchemeHost(rawURL string) string {
++	u, err := url.Parse(rawURL)
++	if err != nil || u.Scheme == "" || u.Host == "" {
++		return RedactedURLPlaceholder
++	}
++	return u.Scheme + "://" + u.Host
++}
+diff --git a/common/redact_test.go b/common/redact_test.go
+index e1b9f65..ea67ec4 100644
+--- a/common/redact_test.go
++++ b/common/redact_test.go
+@@ -1,8 +1,11 @@
+ package common
+ 
+ import (
++	"crypto/rand"
++	"encoding/hex"
+ 	"errors"
+ 	"fmt"
++	"net/url"
+ 	"regexp"
+ 	"testing"
+ 
+@@ -361,3 +364,49 @@ var (
+ 	ipv4Regexp          = regexp.MustCompile(`\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b`)
+ 	bracketedPortRegexp = regexp.MustCompile(`\[[^\]]*\](?::\d{1,5})?`)
+ )
++
++// randomHex returns a fresh random value, so the test fixtures carry no fixed credential-shaped literal.
++func randomHex(t *testing.T) string {
++	t.Helper()
++	b := make([]byte, 8)
++	_, err := rand.Read(b)
++	require.NoError(t, err)
++	return hex.EncodeToString(b)
++}
++
++func TestURLSchemeHost(t *testing.T) {
++	apiKeyInQuery := url.URL{
++		Scheme:   "https",
++		Host:     "rpc.example.com",
++		Path:     "/",
++		RawQuery: url.Values{"apikey": {"KEY" + randomHex(t)}}.Encode(),
++	}
++	userInfo := url.URL{
++		Scheme: "https",
++		User:   url.UserPassword("user", "KEY"+randomHex(t)),
++		Host:   "rpc.example.com:8545",
++		Path:   "/x",
++	}
++	tests := []struct {
++		name     string
++		input    string
++		expected string
++	}{
++		{name: "api key in path", input: "https://rpc.example.com/v3/KEY", expected: "https://rpc.example.com"},
++		{name: "api key in query", input: apiKeyInQuery.String(), expected: "https://rpc.example.com"},
++		{name: "user info", input: userInfo.String(), expected: "https://rpc.example.com:8545"},
++		{name: "websocket with port", input: "ws://127.0.0.1:8546/KEY#frag", expected: "ws://127.0.0.1:8546"},
++		{name: "no key", input: "http://localhost:8545", expected: "http://localhost:8545"},
++		{name: "empty", input: "", expected: RedactedURLPlaceholder},
++		{name: "no scheme", input: "rpc.example.com/v3/KEY", expected: RedactedURLPlaceholder},
++		{name: "unparseable", input: "http://[::1/KEY", expected: RedactedURLPlaceholder},
++		{name: "scheme-less host:port", input: "localhost:8545/KEY", expected: RedactedURLPlaceholder},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			got := URLSchemeHost(tt.input)
++			require.Equal(t, tt.expected, got)
++			require.NotContains(t, got, "KEY")
++		})
++	}
++}
+diff --git a/common/retry_log.go b/common/retry_log.go
+new file mode 100644
+index 0000000..56252a4
+--- /dev/null
++++ b/common/retry_log.go
+@@ -0,0 +1,21 @@
++package common
++
++// Bounded-retry-logging policy: loops that can retry indefinitely (e.g. a driver retrying a
++// halted processor, or a halted-processor guard that keeps rejecting calls) must not log at
++// error level on every single attempt, since that can produce millions of log lines during a
++// prolonged incident. Instead: log at error level for the first RetryErrorLogBurst attempts,
++// then only every RetryErrorLogInterval-th attempt afterwards; log at debug level otherwise.
++const (
++	RetryErrorLogBurst    = 5
++	RetryErrorLogInterval = 100
++)
++
++// ShouldLogRetryAtError reports whether the given (1-based) attempt/hit count should be logged
++// at error level under the bounded-retry-logging policy described above. Callers should log at
++// debug level when this returns false.
++func ShouldLogRetryAtError(attempt int) bool {
++	if attempt <= 0 {
++		return false
++	}
++	return attempt <= RetryErrorLogBurst || attempt%RetryErrorLogInterval == 0
++}
+diff --git a/common/retry_log_test.go b/common/retry_log_test.go
+new file mode 100644
+index 0000000..2db5868
+--- /dev/null
++++ b/common/retry_log_test.go
+@@ -0,0 +1,34 @@
++package common
++
++import (
++	"testing"
++
++	"github.com/stretchr/testify/require"
++)
++
++func TestShouldLogRetryAtError(t *testing.T) {
++	t.Parallel()
++
++	tests := []struct {
++		name    string
++		attempt int
++		want    bool
++	}{
++		{name: "attempt 0 is not logged at error", attempt: 0, want: false},
++		{name: "negative attempt is not logged at error", attempt: -1, want: false},
++		{name: "attempt 1 is within the initial burst", attempt: 1, want: true},
++		{name: "attempt 5 is the last of the initial burst", attempt: 5, want: true},
++		{name: "attempt 6 is past the initial burst", attempt: 6, want: false},
++		{name: "attempt 99 is not a multiple of the interval", attempt: 99, want: false},
++		{name: "attempt 100 matches the interval", attempt: 100, want: true},
++		{name: "attempt 199 is not a multiple of the interval", attempt: 199, want: false},
++		{name: "attempt 200 matches the interval", attempt: 200, want: true},
++	}
++
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			t.Parallel()
++			require.Equal(t, tt.want, ShouldLogRetryAtError(tt.attempt))
++		})
++	}
++}
+diff --git a/config/config_test.go b/config/config_test.go
+index b6f3462..23f4581 100644
+--- a/config/config_test.go
++++ b/config/config_test.go
+@@ -46,6 +46,8 @@ func TestLoadDefaultConfig(t *testing.T) {
+ 	require.Equal(t, cfg.AggSender.AgglayerClient.Cached, false)
+ 	require.Equal(t, cfg.AggSender.AgglayerClient.GRPC.RequestTimeout.Duration, 300*time.Second)
+ 	require.Equal(t, cfg.AggSender.AgglayerClient.GRPC.Retry.MaxAttempts, 20)
++	// the per-request deadline of the committee validator calls defaults to 2m30s, above the validators' exit-root guard VerifyExitRootMaxWait (2m)
++	require.Equal(t, 150*time.Second, cfg.AggSender.ValidatorClient.RequestTimeout.Duration)
+ 	require.Equal(t, cfg.AggSender.OptimisticModeConfig.SovereignRollupAddr, cfg.AggSender.SovereignRollupAddr)
+ 	require.Equal(t, cfg.AggSender.OptimisticModeConfig.TrustedSequencerKey, cfg.AggSender.AggsenderPrivateKey)
+ 	require.Equal(t, cfg.AggSender.OptimisticModeConfig.OpNodeURL, "")
+diff --git a/config/default.go b/config/default.go
+index c5cf31a..f7f4cda 100644
+--- a/config/default.go
++++ b/config/default.go
+@@ -268,6 +268,13 @@ RequireCommitteeMembershipCheck = false
+ AgglayerBridgeL2Addr = "{{L2Config.BridgeAddr}}"
+ # Max block range per eth_getLogs call for unset-claims queries. 0 disables proactive chunking.
+ UnsetClaimsMaxLogBlockRange = 0
++# Before sending a certificate with bridge exits, check it against the L2 bridge contract: every exit's deposit
++# index must exist there and the local exit tree must have the bridge's exit root at the bridge's deposit count.
++VerifyExitRootOnChain = false
++# How long to wait for the local exit tree to reach the bridge's deposit count before giving up and retrying later.
++# It must be longer than the bridge syncer's lag behind the latest block (e.g. FinalizedBlock finality of
++# [BridgeL2Sync] on L2s where finalized trails latest by minutes), or every check ends in a retry.
++VerifyExitRootMaxWait = "2m"
+ BlockFinalityForL1InfoTree = "FinalizedBlock"
+ TriggerCertMode = "Auto"
+ [AggSender.TriggerEpochBased]
+@@ -325,7 +332,7 @@ TriggerCertMode = "Auto"
+ 	[AggSender.ValidatorClient]
+ 		URL = ""
+ 		MinConnectTimeout = "5s"
+-		RequestTimeout = "30s"
++		RequestTimeout = "2m30s"
+ 		UseTLS = false
+ 		MaxDecodingMessageSize = 16777216  # 16MiB
+ 	# Overide a committee URL to point to a local service
+@@ -371,6 +378,9 @@ RequireCommitteeMembershipCheck = {{AggSender.RequireCommitteeMembershipCheck}}
+ AgglayerBridgeL2Addr = "{{L2Config.BridgeAddr}}"
+ # Max block range per eth_getLogs call for unset-claims queries. 0 disables proactive chunking.
+ UnsetClaimsMaxLogBlockRange = {{AggSender.UnsetClaimsMaxLogBlockRange}}
++# Same check as AggSender.VerifyExitRootOnChain, before signing a certificate
++VerifyExitRootOnChain = {{AggSender.VerifyExitRootOnChain}}
++VerifyExitRootMaxWait = "{{AggSender.VerifyExitRootMaxWait}}"
+ GlobalExitRootL1Addr = "{{L1Config.polygonZkEVMGlobalExitRootAddress}}"
+ BlockFinalityForL1InfoTree = "{{AggSender.BlockFinalityForL1InfoTree}}"
+ [Validator.ServerConfig]
+@@ -419,6 +429,13 @@ BlockFinalityForL1InfoTree = "{{AggSender.BlockFinalityForL1InfoTree}}"
+ 	BlockFinality = "FinalizedBlock"
+ 	WaitPeriodToCheckCatchUp = "10s"
+ 	PeriodToCheckReorgs = "5s"
++	# Delays between retries of a failing step (e.g. the RPC is down or rate limiting), exponential (x2) up to
++	# 5m; the last one is reused and it resets on success. RetryMode = "backoff" (InitialBackoff,
++	# BackoffMultiplier, MaxBackoff) is also supported. MaxRetries must be -1: it never gives up
++	[L1Multidownloader.RetryAfterError]
++		RetryMode = "delays"
++		Delays = ["1s", "2s", "4s", "8s", "16s", "32s", "1m4s", "2m8s", "4m16s", "5m"]
++		MaxRetries = -1
+ 
+ [L2Multidownloader]
+ 	Enabled = false
+@@ -429,4 +446,11 @@ BlockFinalityForL1InfoTree = "{{AggSender.BlockFinalityForL1InfoTree}}"
+ 	BlockFinality = "LatestBlock"
+ 	WaitPeriodToCheckCatchUp = "10s"
+ 	PeriodToCheckReorgs = "5s"
++	# Delays between retries of a failing step (e.g. the RPC is down or rate limiting), exponential (x2) up to
++	# 5m; the last one is reused and it resets on success. RetryMode = "backoff" (InitialBackoff,
++	# BackoffMultiplier, MaxBackoff) is also supported. MaxRetries must be -1: it never gives up
++	[L2Multidownloader.RetryAfterError]
++		RetryMode = "delays"
++		Delays = ["1s", "2s", "4s", "8s", "16s", "32s", "1m4s", "2m8s", "4m16s", "5m"]
++		MaxRetries = -1
+ `
+diff --git a/docs/aggsender.md b/docs/aggsender.md
+index 0800225..a4ff991 100644
+--- a/docs/aggsender.md
++++ b/docs/aggsender.md
+@@ -197,6 +197,8 @@ The certificate is the data submitted to `Agglayer`. Must be signed to be accept
+ |StopOnFinishedSendingAllCertificates| bool                      | Stop when there are no more certificates to send due to MaxL2BlockNumber
+ |StorageRetainCertificatesPolicy| [StorageRetainCertificatesPolicy](#storageretaincertificatespolicy) | Configure the certificate retain policy
+ | UnsetClaimsMaxLogBlockRange       | uint64                    | Proactive max block range for `eth_getLogs` queries when fetching unset claims. 0 means disabled (fallback to reactive chunking on error)
++| VerifyExitRootOnChain             | bool                      | If true, before sending a certificate with bridge exits, check it against the L2 bridge contract (`AgglayerBridgeL2Addr`): every exit's deposit index must be below the bridge's `depositCount` D, and the local exit tree at exactly D leaves must have the root the bridge's `getRoot()` returns. A certificate that fails is not sent, an error is logged and `aggsender_exit_root_guard_refused_total` is incremented. Default false
++| VerifyExitRootMaxWait             | Duration                  | How long the check waits for the local exit tree to reach D leaves before giving up (the send is retried later, `aggsender_exit_root_guard_waiting_total`). Must be longer than the bridge syncer's lag behind the latest block (e.g. `[BridgeL2Sync] BlockFinality = "FinalizedBlock"` on an L2 where finalized trails latest by minutes), or every check ends in a retry and no certificate is sent. Default `2m`
+ 
+ ## L1 finality knobs
+ 
+diff --git a/docs/aggsender_validator.md b/docs/aggsender_validator.md
+index eef8808..3673b45 100644
+--- a/docs/aggsender_validator.md
++++ b/docs/aggsender_validator.md
+@@ -172,6 +172,8 @@ The validator is configured using a `.toml` file. Check the default values in th
+ |-------------------------------|---------|------------------------------------------------------------------------------------------------------------------------------------------|
+ | MaxL2BlockRange               | uint64  | Maximum L2 block range allowed in a certificate, computed as `ToBlock - FromBlock`. 0 means disabled                                     |
+ | UnsetClaimsMaxLogBlockRange   | uint64  | Proactive max block range for `eth_getLogs` queries when fetching unset claims. 0 means disabled (fallback to reactive chunking on error) |
++| VerifyExitRootOnChain         | bool    | If true, before signing a certificate with bridge exits, check it against the L2 bridge contract (`AgglayerBridgeL2Addr`): every exit's deposit index must be below the bridge's `depositCount` D, and the local exit tree at exactly D leaves must have the root the bridge's `getRoot()` returns. A certificate that fails is not signed. Default false |
++| VerifyExitRootMaxWait         | Duration | How long the check waits for the local exit tree to reach D leaves before giving up. Must be longer than the bridge syncer's lag behind the latest block (e.g. `[BridgeL2Sync] BlockFinality = "FinalizedBlock"` on an L2 where finalized trails latest by minutes), or every check ends in a retry and no certificate is signed. Default `2m` (the validator then returns an error and the proposer retries) |
+ 
+ ### Running the Validator
+ 
+diff --git a/docs/common_config.md b/docs/common_config.md
+index 54b81a3..7e8eb37 100644
+--- a/docs/common_config.md
++++ b/docs/common_config.md
+@@ -195,7 +195,7 @@ request per IP ever. Its default stays `10`.
+ | `Mode` | `string` | `""` | Client mode: `""` or `"basic"` for standard nodes, `"op"` for Optimism nodes |
+ | `HashFromJSON` | `bool` | `false` | When `true`, fetches block hashes via JSON-RPC (`eth_getBlockByNumber`). When `false`, computes them locally from the RLP-encoded header (go-ethereum default). Enable this for nodes where RLP hashing does not match the canonical block hash |
+ | `BatchBlockHeaderRetrieval` | `bool` | `true` | When `true`, uses JSON-RPC batch requests to fetch block headers in bulk (faster). Disable if the node does not support batch calls |
+-| `SupportNonEthereumWithMaxGapsInBlocks` | `uint64` | `0` | **Exceptional, non-standard setting; leave at `0` on regular EVM chains.** Maximum number of previous blocks to look back when a block below the chain head is missing (`eth_getBlockByNumber` returns `null`), as on networks with non contiguous block numbers. The nearest previous existing block is used instead. `0` disables it (a missing block is an error and the sync retries). Not supported by the multidownloader |
++| `SupportNonEthereumWithMaxGapsInBlocks` | `uint64` | `0` | **Exceptional, non-standard setting; leave at `0` on regular EVM chains.** Maximum number of previous blocks to look back when a block below the chain head is missing (`eth_getBlockByNumber` returns `null`), as on networks with non contiguous block numbers. The nearest previous existing block is used instead. Set it **above the longest run of consecutive missing blocks** of the network (e.g. on Solana, skipped slots mostly come in whole 4-slot leader windows, with occasional runs of 8–16): the lookback stops at the first existing block, so a larger value only costs extra `eth_getBlockByNumber` calls when a run is that long. If a run is longer than the value, the header retrieval fails with `no block found in the previous N blocks` and the syncer retries the same block every `RetryAfterErrorPeriod` (forever with the default `MaxRetryAttemptsAfterError = -1`). `0` disables it (a missing block is an error and the sync retries). **Only set it in `[Common.L2RPC]`, and keep `[L2Multidownloader] Enabled = false` (the default)**: the multidownloader (the default L1 sync, and the L2 one if enabled) refuses a non-zero value at startup |
+ | `RetryMode` | `string` | `"backoff"` | Retry strategy: `"backoff"` for exponential backoff, `"delays"` for fixed delay list, `""` for no retries |
+ | `MaxRetries` | `int` | `5` | Maximum number of retry attempts |
+ | `InitialBackoff` | `duration` | `5s` | Initial wait time before the first retry (backoff mode) |
+diff --git a/docs/remove_ger_runbook.md b/docs/remove_ger_runbook.md
+index 8bc28b8..cbeb875 100644
+--- a/docs/remove_ger_runbook.md
++++ b/docs/remove_ger_runbook.md
+@@ -45,36 +45,39 @@ These errors occur when aggsender attempts to build a certificate that includes
+ 
+ #### L2 GER Sync
+ 
+-Location: [l2gersync/evm_downloader_sovereign.go:147-182](https://github.com/agglayer/aggkit/blob/develop/l2gersync/evm_downloader_sovereign.go#L147-L182)
++Location: [l2gersync/evm_downloader_sovereign.go](https://github.com/agglayer/aggkit/blob/develop/l2gersync/evm_downloader_sovereign.go) (`logGERMissingFromL1InfoTree`)
+ 
+-The l2gersync component detects invalid GERs during synchronization when it tries to fetch the L1 info tree data for a GER injected into L2. Look for these error patterns:
++The l2gersync component detects invalid GERs during synchronization when it tries to fetch the L1 info tree data for a GER injected into L2. When the GER is missing from the local L1 info tree, it reads the L1 GER manager `globalExitRootMap` to choose the log level. Look for these patterns:
+ 
+-**1. Failed to fetch L1 info tree for GER**
++**1. GER not in the L1 info tree, nor in the L1 contract (`ERROR`)**
+ ```
+-failed to fetch l1 info tree for global exit root <GER_HASH> (block: <N>): ...
++failed to fetch l1 info tree for global exit root <GER_HASH> (block: <N>), GER not found in L1 contract globalExitRootMap either (attempt <A>): ...
+ ```
+ 
+-This is logged at `ERROR` level only when the L1 info tree syncer is up to date (`IsUpToDate`), which is when it points to an invalid GER. While the L1 info tree syncer is still catching up with the finalized L1 block, a missing GER is expected and the same lookup is logged at `WARN` level instead and retried:
++This is the one that points to an invalid GER (e.g. a fake GER injected on L2).
++
++**2. GER in the L1 contract but not yet in the L1 info tree (`WARN`)**
+ ```
+-l1 info tree not synced yet, cannot resolve global exit root <GER_HASH> (block: <N>), will retry: ...
++l1 info tree not synced yet, cannot resolve global exit root <GER_HASH> (block: <N>), it exists in the L1 contract, will retry (attempt <A>): ...
+ ```
+-If the sync status cannot be determined, the `ERROR` line is logged (preceded by a `WARN` line `could not check whether the l1 info tree is synced`).
+ 
+-**2. GER not found in L1 contract**
++This is the expected race while the L1 info tree syncer catches up (whatever its `BlockFinality`, e.g. `LatestBlock/-6`): it resolves by itself and needs no action. If the GER is still missing 30 minutes after it was first found missing, it is no longer considered the race and is logged at `ERROR`:
+ ```
+-GER <GER_HASH> not found in L1 contract globalExitRootMap
++global exit root <GER_HASH> (block: <N>) exists in the L1 contract but is still not in the l1 info tree after <DURATION>: the l1 info tree syncer may be stuck or misconfigured (attempt <A>): ...
+ ```
+ 
+ **3. GER lookup failed in L1 contract**
+-```
+-GER lookup for <GER_HASH> failed in L1 contract: ...
+-```
+ 
+-These errors are logged on **every retry** while an invalid GER is present — the direct `globalExitRootMap` lookup against the L1 contract is an informational-only log line from here on; it does not gate the recovery decision, which is entirely L2-side — see "Blocking and automatic recovery" below.
++When the L1 contract can't be read, the level falls back to the L1 info tree sync status (`IsUpToDate`, against the finalized L1 block), in a single line that includes the L1 read error:
++- `WARN` while it is catching up: `l1 info tree not synced yet, cannot resolve global exit root <GER_HASH> (block: <N>), will retry; GER lookup failed in L1 contract: ... (attempt <A>): ...`
++- `ERROR` when it is synced: `failed to fetch l1 info tree for global exit root <GER_HASH> (block: <N>); GER lookup failed in L1 contract: ... (attempt <A>): ...`
++- `ERROR` when the sync status can't be determined either: `... GER lookup failed in L1 contract (...) and could not check whether the l1 info tree is synced (...) (attempt <A>): ...`
++
++The lookup is retried while the GER is missing. To avoid flooding the logs, only the first 5 attempts for the same GER and then one of every 100 are logged at the levels above (the rest at `DEBUG`, without reading the L1 contract again); `<A>` is the attempt number. A GER known to exist in the L1 contract is not read again. The generic `error trying to append log (attempt <A>): ...` line of the downloader follows the same policy, at `WARN` for the expected race (cases 2 and 3-`WARN`) and at `ERROR` otherwise. The L1 contract read only chooses the log level; it does not gate the recovery decision, which is entirely L2-side — see "Blocking and automatic recovery" below.
+ 
+ #### Blocking and automatic recovery
+ 
+-Once l2gersync hits an invalid GER (an `UpdateHashChainValue` insert event whose GER cannot be found in the local L1 info tree), **it blocks**: it does not skip the block, does not crash on its own, and retries the same block, logging the error patterns above on every attempt. This goes through the same `RetryHandler` as any other appender error: with `MaxRetryAttemptsAfterError` set to `-1` (the default), it retries indefinitely; with a positive value configured, l2gersync will `Fatal` once that many consecutive attempts are exhausted, same as it would for any other sync error. It is safe to leave l2gersync running in this state while performing the "Remove GER" step below — no restart or config change is required, as long as the removal happens before the configured retry budget (if any) runs out.
++Once l2gersync hits an invalid GER (an `UpdateHashChainValue` insert event whose GER cannot be found in the local L1 info tree), **it blocks**: it does not skip the block, does not crash on its own, and retries the same block, logging the error patterns above (bounded: first attempts, then one of every 100). This goes through the same `RetryHandler` as any other appender error: with `MaxRetryAttemptsAfterError` set to `-1` (the default), it retries indefinitely; with a positive value configured, l2gersync will `Fatal` once that many consecutive attempts are exhausted, same as it would for any other sync error. It is safe to leave l2gersync running in this state while performing the "Remove GER" step below — no restart or config change is required, as long as the removal happens before the configured retry budget (if any) runs out.
+ 
+ Once the operator calls `removeGlobalExitRoots` (step 2 of the Reaction section), **l2gersync recovers automatically** on its next retry of the blocked insert: it re-checks two L2-only signals, both read at the current L2 head, and only skips the stale insert when BOTH agree the GER was actually removed:
+ 
+diff --git a/etherman/config/network.go b/etherman/config/network.go
+index 660a58e..a7348b7 100644
+--- a/etherman/config/network.go
++++ b/etherman/config/network.go
+@@ -109,10 +109,17 @@ type RPCClientConfig struct {
+ 	// SupportNonEthereumWithMaxGapsInBlocks is an EXCEPTIONAL setting for non-Ethereum networks with gaps in
+ 	// block numbers (e.g. Solana slots). It is the maximum number of previous blocks to look back when a block
+ 	// below the chain head is missing (eth_getBlockByNumber returns null).
+-	// The nearest previous existing block is returned instead. Each missing block costs up to N extra
+-	// eth_getBlockByNumber calls, so keep it small (it only has to cover the longest run of missing blocks).
++	// The nearest previous existing block is returned instead.
++	// Set it above the longest run of consecutive missing blocks of the network (e.g. on Solana skipped slots
++	// mostly come in whole 4-slot leader windows, with occasional runs of 8-16). A larger value costs nothing
++	// extra: the lookback stops at the first existing block, so it only adds calls when a run is that long.
++	// If a run is longer than N, the header retrieval fails ("no block found in the previous N blocks") and the
++	// syncer retries the same block every RetryAfterErrorPeriod (forever with MaxRetryAttemptsAfterError = -1).
+ 	// It only applies to the single header retrieval: the batch retrieval (BatchBlockHeaderRetrieval) still
+ 	// fails on a missing block.
++	// Only set it on the L2 RPC ([Common.L2RPC]) and keep the L2 multidownloader disabled
++	// ([L2Multidownloader] Enabled = false, the default): the multidownloader (the default L1 sync, and the L2
++	// one if enabled) refuses a non-zero value at startup.
+ 	// 0 disables this behaviour (a missing block is an error). Default: 0.
+ 	SupportNonEthereumWithMaxGapsInBlocks uint64 `mapstructure:"SupportNonEthereumWithMaxGapsInBlocks"`
+ 	//
+diff --git a/etherman/default_eth_client.go b/etherman/default_eth_client.go
+index 3f93baf..3da13b6 100644
+--- a/etherman/default_eth_client.go
++++ b/etherman/default_eth_client.go
+@@ -44,14 +44,21 @@ func DialWithRetry(ctx context.Context,
+ 	if err != nil {
+ 		return nil, fmt.Errorf("failed to create retry handler: %w", err)
+ 	}
++	dialLogf := log.Infof
+ 	if logger == nil {
+ 		logger = log.NewLoggerNil()
++	} else {
++		dialLogf = logger.Infof
+ 	}
+-	return aggkitcommon.Execute(retryHandler, ctx, log.Infof, fmt.Sprintf("dial %s rpc", cfg.URL),
++	// The URL can carry a provider API key (path, query or user info): never log it, nor an error that echoes it
++	endpoint := aggkitcommon.URLSchemeHost(cfg.URL)
++	return aggkitcommon.Execute(retryHandler, ctx, dialLogf, fmt.Sprintf("dial %s rpc", endpoint),
+ 		func() (aggkittypes.EthClienter, error) {
+ 			client, err := ethclient.Dial(cfg.URL)
+ 			if err != nil {
+-				return nil, err
++				// The error chain is dropped on purpose: the original error can echo the URL (and its key),
++				// and an Unwrap() would expose it again. No caller matches on the dial error
++				return nil, errors.New(aggkitcommon.RedactError(err))
+ 			}
+ 			return NewDefaultEthClientWithLogger(logger, client, client.Client(), cfg), nil
+ 		})
+diff --git a/etherman/default_eth_client_test.go b/etherman/default_eth_client_test.go
+index 861740d..ad40292 100644
+--- a/etherman/default_eth_client_test.go
++++ b/etherman/default_eth_client_test.go
+@@ -2,12 +2,16 @@ package etherman
+ 
+ import (
+ 	"context"
++	"crypto/rand"
++	"encoding/hex"
+ 	"errors"
+ 	"fmt"
+ 	"math/big"
++	"net/url"
+ 	"os"
+ 	"testing"
+ 
++	commonmocks "github.com/agglayer/aggkit/common/mocks"
+ 	ethermanconfig "github.com/agglayer/aggkit/etherman/config"
+ 	"github.com/agglayer/aggkit/log"
+ 	aggkittypes "github.com/agglayer/aggkit/types"
+@@ -477,3 +481,83 @@ func TestDefaultEthClient_SupportNonEthereumWithMaxGapsInBlocks(t *testing.T) {
+ 		require.Zero(t, decorated.SupportNonEthereumWithMaxGapsInBlocks())
+ 	})
+ }
++
++// newCaptureLogger returns a Logger mock that records every Infof line, formatted
++func newCaptureLogger(t *testing.T) (*commonmocks.Logger, *[]string) {
++	t.Helper()
++	logger := commonmocks.NewLogger(t)
++	lines := &[]string{}
++	capture := func(format string, args ...interface{}) {
++		*lines = append(*lines, fmt.Sprintf(format, args...))
++	}
++	for n := 0; n <= 5; n++ {
++		args := make([]interface{}, n)
++		for i := range args {
++			args[i] = mock.Anything
++		}
++		logger.EXPECT().Infof(mock.Anything, args...).Run(capture).Maybe()
++	}
++	return logger, lines
++}
++
++// randomHex returns a fresh random value, so the test fixtures carry no fixed credential-shaped literal.
++func randomHex(t *testing.T) string {
++	t.Helper()
++	b := make([]byte, 8)
++	_, err := rand.Read(b)
++	require.NoError(t, err)
++	return hex.EncodeToString(b)
++}
++
++// newURLWithHiddenParts builds a URL with user info, a path and a query that must never be logged,
++// and returns it with the values that must not appear in any log line or error.
++func newURLWithHiddenParts(t *testing.T, scheme string) (string, []string) {
++	t.Helper()
++	userInfo, pathSeg, query := randomHex(t), randomHex(t), randomHex(t)
++	u := url.URL{
++		Scheme:   scheme,
++		User:     url.UserPassword("user", userInfo),
++		Host:     "127.0.0.1:1",
++		Path:     "/" + pathSeg,
++		RawQuery: url.Values{"apikey": {query}}.Encode(),
++	}
++	return u.String(), []string{userInfo, pathSeg, query}
++}
++
++func TestDialWithRetryDoesNotLogTheURLSecrets(t *testing.T) {
++	t.Run("success logs only scheme and host", func(t *testing.T) {
++		logger, lines := newCaptureLogger(t)
++		rawURL, secrets := newURLWithHiddenParts(t, "http")
++		cfg := &ethermanconfig.RPCClientConfig{URL: rawURL}
++
++		client, err := DialWithRetry(t.Context(), logger, cfg)
++		require.NoError(t, err)
++		require.NotNil(t, client)
++		require.NotEmpty(t, *lines)
++		require.Contains(t, (*lines)[0], "dial http://127.0.0.1:1 rpc")
++		for _, line := range *lines {
++			for _, secret := range secrets {
++				require.NotContains(t, line, secret)
++			}
++		}
++	})
++
++	t.Run("failure redacts the logs and the returned error", func(t *testing.T) {
++		logger, lines := newCaptureLogger(t)
++		rawURL, secrets := newURLWithHiddenParts(t, "ws")
++		cfg := &ethermanconfig.RPCClientConfig{URL: rawURL}
++
++		_, err := DialWithRetry(t.Context(), logger, cfg)
++		require.Error(t, err)
++		require.NotEmpty(t, *lines)
++		for _, line := range *lines {
++			for _, secret := range secrets {
++				require.NotContains(t, line, secret)
++			}
++		}
++		for _, secret := range secrets {
++			require.NotContains(t, err.Error(), secret)
++		}
++		require.NotContains(t, err.Error(), "127.0.0.1:1/")
++	})
++}
+diff --git a/etherman/rpcfactory.go b/etherman/rpcfactory.go
+index 907226d..6acd25c 100644
+--- a/etherman/rpcfactory.go
++++ b/etherman/rpcfactory.go
+@@ -23,7 +23,7 @@ func NewRPCClient(ctx context.Context,
+ 	}
+ 	switch mode {
+ 	case ethermanconfig.RPCModeBasic:
+-		log.Debugf("Creating basic RPC client with URL %s", cfg.URL)
++		log.Debugf("Creating basic RPC client with URL %s", aggkitcommon.URLSchemeHost(cfg.URL))
+ 		ethClient, err := DialWithRetry(ctx, logger, &cfg)
+ 		if err != nil {
+ 			return nil, fmt.Errorf("fails to create basic RPC client. Err: %w", err)
+diff --git a/etherman/rpcopnode.go b/etherman/rpcopnode.go
+index ff9d809..cd38d4f 100644
+--- a/etherman/rpcopnode.go
++++ b/etherman/rpcopnode.go
+@@ -39,11 +39,13 @@ func NewRPCClientModeOp(ctx context.Context,
+ 	if err != nil {
+ 		opNodeURL, err = cfg.GetString(strings.ToLower(ExtraParamFieldName))
+ 		if err != nil {
+-			return nil, fmt.Errorf("field %s not found in extra params (%+v). Err: %w", ExtraParamFieldName, cfg, err)
++			return nil, fmt.Errorf("field %s not found in extra params of RPC client %s. Err: %w",
++				ExtraParamFieldName, aggkitcommon.URLSchemeHost(cfg.URL), err)
+ 		}
+ 	}
+ 
+-	log.Debugf("Creating OPNode RPC client with URL %s %s:%s", cfg.URL, ExtraParamFieldName, opNodeURL)
++	log.Debugf("Creating OPNode RPC client with URL %s %s:%s", aggkitcommon.URLSchemeHost(cfg.URL),
++		ExtraParamFieldName, aggkitcommon.URLSchemeHost(opNodeURL))
+ 	ethClient, err := DialWithRetry(ctx, logger, &cfg)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("fails to create RPC client. Err: %w", err)
+diff --git a/l1infotreesync/e2e_reorg_halt_test.go b/l1infotreesync/e2e_reorg_halt_test.go
+index 9450878..99841d1 100644
+--- a/l1infotreesync/e2e_reorg_halt_test.go
++++ b/l1infotreesync/e2e_reorg_halt_test.go
+@@ -256,6 +256,7 @@ func TestE2E_TipReorgHaltRecovery(t *testing.T) {
+ 		WaitForNewBlocksPeriod:             cfgtypes.NewDuration(time.Millisecond),
+ 	}
+ 	cfgMD := multidownloader.NewConfigDefault("l1", t.TempDir())
++	cfgMD.RetryAfterError = fastRetryAfterError()
+ 	cfgMD.Enabled = true
+ 	finality, err := aggkittypes.NewBlockNumberFinality("latestBlock/-5")
+ 	require.NoError(t, err)
+diff --git a/l1infotreesync/e2e_test.go b/l1infotreesync/e2e_test.go
+index f706b89..49fa1b3 100644
+--- a/l1infotreesync/e2e_test.go
++++ b/l1infotreesync/e2e_test.go
+@@ -91,6 +91,7 @@ func TestE2E(t *testing.T) {
+ 	var evmMultidownloader *multidownloader.EVMMultidownloader
+ 	if useMultidownloaderForTests {
+ 		cfgMD := multidownloader.NewConfigDefault("l1", t.TempDir())
++		cfgMD.RetryAfterError = fastRetryAfterError()
+ 		cfgMD.Enabled = true
+ 		finality, err := aggkittypes.NewBlockNumberFinality("latestBlock/-2")
+ 		require.NoError(t, err)
+@@ -210,6 +211,7 @@ func TestWithReorgs(t *testing.T) {
+ 			var evmMultidownloader *multidownloader.EVMMultidownloader
+ 			if tt.useMultidownloaderForTest {
+ 				cfgMD := multidownloader.NewConfigDefault("l1", t.TempDir())
++				cfgMD.RetryAfterError = fastRetryAfterError()
+ 				cfgMD.Enabled = true
+ 				finality, err := aggkittypes.NewBlockNumberFinality("latestBlock/-2")
+ 				require.NoError(t, err)
+@@ -425,6 +427,7 @@ func TestStressAndReorgs(t *testing.T) {
+ 	var multidownloaderClient aggkittypes.MultiDownloaderLegacy
+ 	if useMultidownloaderForTests {
+ 		cfgMD := multidownloader.NewConfigDefault("l1", t.TempDir())
++		cfgMD.RetryAfterError = fastRetryAfterError()
+ 		cfgMD.Enabled = true
+ 		multidownloaderClient, err = multidownloader.NewEVMMultidownloader(
+ 			log.WithFields("module", "multidownloader"),
+diff --git a/l1infotreesync/multidownloader_retry_helper_test.go b/l1infotreesync/multidownloader_retry_helper_test.go
+new file mode 100644
+index 0000000..4f71a7b
+--- /dev/null
++++ b/l1infotreesync/multidownloader_retry_helper_test.go
+@@ -0,0 +1,19 @@
++package l1infotreesync_test
++
++import (
++	"time"
++
++	aggkitcommon "github.com/agglayer/aggkit/common"
++	"github.com/agglayer/aggkit/config/types"
++)
++
++// fastRetryAfterError is the multidownloader RetryAfterError policy for tests on a simulated chain: a step that
++// fails while the chain is being forked is retried almost at once, so the tests don't depend on the (much
++// longer) production delays
++func fastRetryAfterError() aggkitcommon.RetryPolicyGenericConfig {
++	return aggkitcommon.RetryPolicyGenericConfig{
++		Mode:       aggkitcommon.RetryConfigModeDelays,
++		MaxRetries: aggkitcommon.MaxAttemptsInfinite,
++		Delays:     []types.Duration{types.NewDuration(10 * time.Millisecond)},
++	}
++}
+diff --git a/l2gersync/evm_downloader_sovereign.go b/l2gersync/evm_downloader_sovereign.go
+index ed17936..9caaad3 100644
+--- a/l2gersync/evm_downloader_sovereign.go
++++ b/l2gersync/evm_downloader_sovereign.go
+@@ -42,6 +42,20 @@ type downloaderSovereign struct {
+ 	// would otherwise fail (and log an ERROR) again with the exact same error on every retry. Only
+ 	// touched from the single Download() goroutine, so a plain field is safe.
+ 	removalScanMaxRange uint64
++
++	// missingGER is the last GER found missing from the L1 info tree, missingGERHits how many times in a row it
++	// has been retried (to bound the logging of the retries), missingGERSince when it was first found missing
++	// and missingGERInL1 if it is known to exist in the L1 contract (a GER on L1 doesn't go away, so the L1 read
++	// is not repeated). See logGERMissingFromL1InfoTree. Only touched from the single Download() goroutine, so
++	// plain fields are safe.
++	missingGER      common.Hash
++	missingGERHits  int
++	missingGERSince time.Time
++	missingGERInL1  bool
++
++	logger aggkitcommon.Logger
++	// now returns the current time; it can be replaced in tests
++	now func() time.Time
+ }
+ 
+ func newDownloaderSovereign(
+@@ -74,6 +88,8 @@ func newDownloaderSovereign(
+ 		l1Client:           l1Client,
+ 		rh:                 rh,
+ 		syncBlockChunkSize: syncBlockChunkSize,
++		logger:             log.WithFields("module", "l2gersync"),
++		now:                time.Now,
+ 	}
+ 
+ 	appender := d.buildAppender(l2GERManager)
+@@ -160,40 +176,23 @@ func (d *downloaderSovereign) buildAppender(
+ 			gerHash := common.Hash(insertGEREvent.NewGlobalExitRoot)
+ 			ctx := context.Background()
+ 
+-			// A GER missing from the L1 info tree is usually not an error: the L1 info tree syncer just
+-			// hasn't caught up yet and the lookup is retried. Only when it is fully synced does the
+-			// miss point to a real problem (e.g. a fake GER injected on L2).
+-			if upToDate, syncErr := d.l1InfoTreeSync.IsUpToDate(ctx, d.l1Client); syncErr == nil && !upToDate {
+-				log.Warnf("l1 info tree not synced yet, cannot resolve global exit root %s (block: %d), "+
+-					"will retry: %v", gerHash.Hex(), b.Num, err)
+-			} else {
+-				if syncErr != nil {
+-					log.Warnf("could not check whether the l1 info tree is synced: %v", syncErr)
+-				}
+-				log.Errorf("failed to fetch l1 info tree for global exit root %s (block: %d): %v",
+-					gerHash.Hex(), b.Num, err)
+-			}
+-
+-			// The L1 contract read is informational only: it is redundant with the
+-			// invalid-GER condition ("on L2, not in L1 info tree") and must not gate the skip
+-			// decision; the recovery signal is entirely L2-side (see §1 below).
+-			timestamp, contractErr := d.l1GERManager.GlobalExitRootMap(&bind.CallOpts{Pending: false}, gerHash)
+-			if contractErr != nil {
+-				log.Errorf("GER lookup for %s failed in L1 contract: %v", gerHash.Hex(), contractErr)
+-			} else if timestamp == nil || timestamp.Cmp(common.Big0) == 0 {
+-				log.Infof("GER %s not found in L1 contract globalExitRootMap", gerHash.Hex())
+-			} else {
+-				log.Infof("GER %s exists in L1 contract", gerHash.Hex())
+-			}
++			expectedRace := d.logGERMissingFromL1InfoTree(ctx, gerHash, b.Num, err)
+ 
+ 			if d.isGERRemovedFromL2(ctx, b.Num, gerHash) {
+-				log.Infof("GER %s got removed from L2, skipping stale insert event", gerHash.Hex())
++				d.logger.Infof("GER %s got removed from L2, skipping stale insert event", gerHash.Hex())
++				d.resetMissingGER()
+ 				return nil
+ 			}
+ 
++			if expectedRace {
++				// the downloader logs the retries of the expected race at WARN, not ERROR
++				return fmt.Errorf("failed to fetch l1 info tree for global exit root %s (%w): %w",
++					gerHash.Hex(), sync.ErrAppendNotReadyYet, err)
++			}
+ 			return fmt.Errorf("failed to fetch l1 info tree for global exit root %s: %w",
+ 				gerHash.Hex(), err)
+ 		}
++		d.resetMissingGER()
+ 
+ 		gerInfo := newGlobalExitRootInfo(
+ 			insertGEREvent.NewGlobalExitRoot,
+@@ -210,6 +209,123 @@ func (d *downloaderSovereign) buildAppender(
+ 	return appender
+ }
+ 
++// missingGERCause is why a GER injected on L2 is missing from the L1 info tree, according to the L1 contract
++type missingGERCause int
++
++const (
++	// missingGERL1InfoTreeBehind: the GER exists in the L1 contract, the L1 info tree syncer just hasn't
++	// indexed it yet (expected race, it resolves by itself)
++	missingGERL1InfoTreeBehind missingGERCause = iota
++	// missingGERNotInL1: the GER doesn't exist in the L1 contract (e.g. a fake GER injected on L2)
++	missingGERNotInL1
++	// missingGERUnknown: the L1 contract couldn't be read
++	missingGERUnknown
++)
++
++// missingGERCauseFromL1 reads the L1 GER manager globalExitRootMap to tell why gerHash is missing from the
++// L1 info tree. The error is the L1 read error (cause missingGERUnknown)
++func (d *downloaderSovereign) missingGERCauseFromL1(ctx context.Context,
++	gerHash common.Hash) (missingGERCause, error) {
++	timestamp, err := d.l1GERManager.GlobalExitRootMap(&bind.CallOpts{Pending: false, Context: ctx}, gerHash)
++	if err != nil {
++		return missingGERUnknown, err
++	}
++	if timestamp == nil || timestamp.Sign() == 0 {
++		return missingGERNotInL1, nil
++	}
++	return missingGERL1InfoTreeBehind, nil
++}
++
++// missingGERStuckAfter is how long a GER that exists in the L1 contract can be missing from the L1 info tree
++// before it is no longer considered the expected race (the L1 info tree syncer may be stuck or misconfigured).
++// It is well above the lag of an L1 info tree syncer that follows the finalized block
++const missingGERStuckAfter = 30 * time.Minute
++
++// logGERMissingFromL1InfoTree logs that gerHash (inserted on L2 at blockNum) is missing from the L1 info tree,
++// and returns true if it is the expected race (the GER exists in the L1 contract and the L1 info tree syncer is
++// just behind, or the L1 contract can't be read and the L1 info tree is not synced yet).
++// The level depends on the L1 contract: if the GER exists on L1 the syncer is behind (WARN), unless it has been
++// missing for more than missingGERStuckAfter (ERROR); if it doesn't exist on L1 it may be a fake GER (ERROR). If
++// the L1 contract can't be read, it falls back to the L1 info tree sync status (WARN if it is not synced yet,
++// ERROR otherwise).
++// The lookup is retried until it resolves, so only the first retries and then one of every
++// aggkitcommon.RetryErrorLogInterval are logged at that level; the rest are logged at DEBUG, without reading
++// the L1 contract again unless it is needed.
++// This only decides the logging: the skip decision is entirely L2-side (see isGERRemovedFromL2).
++func (d *downloaderSovereign) logGERMissingFromL1InfoTree(ctx context.Context, gerHash common.Hash,
++	blockNum uint64, lookupErr error) bool {
++	now := d.now()
++	if gerHash != d.missingGER {
++		d.resetMissingGER()
++		d.missingGER = gerHash
++		d.missingGERSince = now
++	}
++	d.missingGERHits++
++	attempt := d.missingGERHits
++	missingFor := now.Sub(d.missingGERSince).Round(time.Second)
++	mustLog := aggkitcommon.ShouldLogRetryAtError(attempt)
++	warnf, errorf := d.logger.Warnf, d.logger.Errorf
++	if !mustLog {
++		warnf, errorf = d.logger.Debugf, d.logger.Debugf
++	}
++
++	cause := missingGERL1InfoTreeBehind
++	var l1Err error
++	if !d.missingGERInL1 {
++		if !mustLog {
++			// Not worth an L1 call just to log at DEBUG
++			d.logger.Debugf("global exit root %s (block: %d) is not in the l1 info tree yet (attempt %d): %v",
++				gerHash.Hex(), blockNum, attempt, lookupErr)
++			return false
++		}
++		cause, l1Err = d.missingGERCauseFromL1(ctx, gerHash)
++		d.missingGERInL1 = cause == missingGERL1InfoTreeBehind
++	}
++
++	switch cause {
++	case missingGERL1InfoTreeBehind:
++		if missingFor > missingGERStuckAfter {
++			errorf("global exit root %s (block: %d) exists in the L1 contract but is still not in the l1 info "+
++				"tree after %s: the l1 info tree syncer may be stuck or misconfigured (attempt %d): %v",
++				gerHash.Hex(), blockNum, missingFor, attempt, lookupErr)
++			return false
++		}
++		warnf("l1 info tree not synced yet, cannot resolve global exit root %s (block: %d), it exists in "+
++			"the L1 contract, will retry (attempt %d): %v", gerHash.Hex(), blockNum, attempt, lookupErr)
++		return true
++	case missingGERNotInL1:
++		errorf("failed to fetch l1 info tree for global exit root %s (block: %d), GER not found in L1 contract "+
++			"globalExitRootMap either (attempt %d): %v", gerHash.Hex(), blockNum, attempt, lookupErr)
++		return false
++	default: // missingGERUnknown
++		upToDate, syncErr := d.l1InfoTreeSync.IsUpToDate(ctx, d.l1Client)
++		switch {
++		case syncErr != nil:
++			errorf("failed to fetch l1 info tree for global exit root %s (block: %d); GER lookup failed in L1 "+
++				"contract (%v) and could not check whether the l1 info tree is synced (%v) (attempt %d): %v",
++				gerHash.Hex(), blockNum, l1Err, syncErr, attempt, lookupErr)
++			return false
++		case !upToDate:
++			warnf("l1 info tree not synced yet, cannot resolve global exit root %s (block: %d), will retry; "+
++				"GER lookup failed in L1 contract: %v (attempt %d): %v",
++				gerHash.Hex(), blockNum, l1Err, attempt, lookupErr)
++			return true
++		default:
++			errorf("failed to fetch l1 info tree for global exit root %s (block: %d); GER lookup failed in L1 "+
++				"contract: %v (attempt %d): %v", gerHash.Hex(), blockNum, l1Err, attempt, lookupErr)
++			return false
++		}
++	}
++}
++
++// resetMissingGER forgets the GER being retried, once it is resolved or skipped
++func (d *downloaderSovereign) resetMissingGER() {
++	d.missingGER = common.Hash{}
++	d.missingGERHits = 0
++	d.missingGERSince = time.Time{}
++	d.missingGERInL1 = false
++}
++
+ // isGERRemovedFromL2 reports whether ger has genuinely been removed on-chain. Two corroborating signals,
+ // both pinned to the current L2 head, are required (AND):
+ //
+diff --git a/l2gersync/evm_downloader_sovereign_log_test.go b/l2gersync/evm_downloader_sovereign_log_test.go
+new file mode 100644
+index 0000000..f70b51d
+--- /dev/null
++++ b/l2gersync/evm_downloader_sovereign_log_test.go
+@@ -0,0 +1,209 @@
++package l2gersync
++
++import (
++	"errors"
++	"fmt"
++	"math/big"
++	"testing"
++	"time"
++
++	"github.com/0xPolygon/cdk-contracts-tooling/contracts/aggchain-multisig/agglayerger"
++	aggkitcommon "github.com/agglayer/aggkit/common"
++	commonmocks "github.com/agglayer/aggkit/common/mocks"
++	l2gersyncmocks "github.com/agglayer/aggkit/l2gersync/mocks"
++	aggkittypesmocks "github.com/agglayer/aggkit/types/mocks"
++	"github.com/ethereum/go-ethereum/common"
++	"github.com/stretchr/testify/mock"
++	"github.com/stretchr/testify/require"
++)
++
++type capturedLog struct {
++	level string
++	msg   string
++}
++
++// newCaptureLogger returns a Logger mock that records the Debugf/Warnf/Errorf lines (formatted) with their level
++func newCaptureLogger(t *testing.T) (*commonmocks.Logger, *[]capturedLog) {
++	t.Helper()
++	logger := commonmocks.NewLogger(t)
++	lines := &[]capturedLog{}
++	capture := func(level string) func(format string, args ...interface{}) {
++		return func(format string, args ...interface{}) {
++			*lines = append(*lines, capturedLog{level: level, msg: fmt.Sprintf(format, args...)})
++		}
++	}
++	for n := 0; n <= 8; n++ {
++		args := make([]interface{}, n)
++		for i := range args {
++			args[i] = mock.Anything
++		}
++		logger.EXPECT().Debugf(mock.Anything, args...).Run(capture("DEBUG")).Maybe()
++		logger.EXPECT().Warnf(mock.Anything, args...).Run(capture("WARN")).Maybe()
++		logger.EXPECT().Errorf(mock.Anything, args...).Run(capture("ERROR")).Maybe()
++	}
++	return logger, lines
++}
++
++func countLevel(lines []capturedLog, level string) int {
++	n := 0
++	for _, l := range lines {
++		if l.level == level {
++			n++
++		}
++	}
++	return n
++}
++
++type missingGERLogTestData struct {
++	d              *downloaderSovereign
++	lines          *[]capturedLog
++	l1InfoTreeSync *l2gersyncmocks.L1InfoTreeQuerier
++	l1Client       *aggkittypesmocks.BaseEthereumClienter
++}
++
++// newMissingGERLogTestData builds a downloaderSovereign whose L1 GER manager globalExitRootMap answers
++// l1Timestamp (or l1Err)
++func newMissingGERLogTestData(t *testing.T, l1Timestamp *big.Int, l1Err error) *missingGERLogTestData {
++	t.Helper()
++	l1Client := aggkittypesmocks.NewBaseEthereumClienter(t)
++	result := make([]byte, 32)
++	if l1Timestamp != nil {
++		l1Timestamp.FillBytes(result)
++	}
++	l1Client.EXPECT().CallContract(mock.Anything, mock.Anything, mock.Anything).Return(result, l1Err).Maybe()
++	l1GERManager, err := agglayerger.NewAgglayerger(common.HexToAddress("0x1"), l1Client)
++	require.NoError(t, err)
++	logger, lines := newCaptureLogger(t)
++	l1InfoTreeSync := l2gersyncmocks.NewL1InfoTreeQuerier(t)
++	return &missingGERLogTestData{
++		d: &downloaderSovereign{
++			l1InfoTreeSync: l1InfoTreeSync,
++			l1GERManager:   l1GERManager,
++			l1Client:       l1Client,
++			logger:         logger,
++			now:            time.Now,
++		},
++		lines:          lines,
++		l1InfoTreeSync: l1InfoTreeSync,
++		l1Client:       l1Client,
++	}
++}
++
++func TestLogGERMissingFromL1InfoTree_Level(t *testing.T) {
++	ger := common.HexToHash("0xabcd")
++	lookupErr := errors.New("not found")
++
++	t.Run("GER in the L1 contract: the l1 info tree syncer is behind, WARN", func(t *testing.T) {
++		// This is the case of a syncer that follows a finality more recent than finalized (e.g. LatestBlock/-6):
++		// IsUpToDate would answer true, so it must not be used to pick the level
++		td := newMissingGERLogTestData(t, big.NewInt(1234567890), nil)
++		require.True(t, td.d.logGERMissingFromL1InfoTree(t.Context(), ger, 100, lookupErr), "expected race")
++		require.Len(t, *td.lines, 1)
++		require.Equal(t, "WARN", (*td.lines)[0].level)
++		require.Contains(t, (*td.lines)[0].msg, "l1 info tree not synced yet")
++		require.Contains(t, (*td.lines)[0].msg, "exists in the L1 contract")
++		td.l1InfoTreeSync.AssertNotCalled(t, "IsUpToDate", mock.Anything, mock.Anything)
++	})
++
++	t.Run("GER not in the L1 contract: possible fake GER, ERROR", func(t *testing.T) {
++		td := newMissingGERLogTestData(t, big.NewInt(0), nil)
++		require.False(t, td.d.logGERMissingFromL1InfoTree(t.Context(), ger, 100, lookupErr))
++		require.Len(t, *td.lines, 1)
++		require.Equal(t, "ERROR", (*td.lines)[0].level)
++		require.Contains(t, (*td.lines)[0].msg, "failed to fetch l1 info tree for global exit root")
++		require.Contains(t, (*td.lines)[0].msg, "not found in L1 contract")
++		td.l1InfoTreeSync.AssertNotCalled(t, "IsUpToDate", mock.Anything, mock.Anything)
++	})
++
++	t.Run("L1 read error and l1 info tree not synced: WARN", func(t *testing.T) {
++		td := newMissingGERLogTestData(t, nil, errors.New("L1 RPC unavailable"))
++		td.l1InfoTreeSync.EXPECT().IsUpToDate(mock.Anything, td.l1Client).Return(false, nil).Once()
++		require.True(t, td.d.logGERMissingFromL1InfoTree(t.Context(), ger, 100, lookupErr), "expected race")
++		require.Len(t, *td.lines, 1, "a single line, no extra ERROR for the L1 read")
++		require.Equal(t, "WARN", (*td.lines)[0].level)
++		require.Contains(t, (*td.lines)[0].msg, "l1 info tree not synced yet")
++		require.Contains(t, (*td.lines)[0].msg, "L1 RPC unavailable")
++	})
++
++	t.Run("L1 read error and l1 info tree synced: ERROR", func(t *testing.T) {
++		td := newMissingGERLogTestData(t, nil, errors.New("L1 RPC unavailable"))
++		td.l1InfoTreeSync.EXPECT().IsUpToDate(mock.Anything, td.l1Client).Return(true, nil).Once()
++		require.False(t, td.d.logGERMissingFromL1InfoTree(t.Context(), ger, 100, lookupErr))
++		require.Len(t, *td.lines, 1)
++		require.Equal(t, "ERROR", (*td.lines)[0].level)
++		require.Contains(t, (*td.lines)[0].msg, "failed to fetch l1 info tree for global exit root")
++		require.Contains(t, (*td.lines)[0].msg, "L1 RPC unavailable")
++	})
++
++	t.Run("L1 read error and unknown sync status: ERROR", func(t *testing.T) {
++		td := newMissingGERLogTestData(t, nil, errors.New("L1 RPC unavailable"))
++		td.l1InfoTreeSync.EXPECT().IsUpToDate(mock.Anything, td.l1Client).
++			Return(false, errors.New("finalized block unavailable")).Once()
++		require.False(t, td.d.logGERMissingFromL1InfoTree(t.Context(), ger, 100, lookupErr))
++		require.Len(t, *td.lines, 1)
++		require.Equal(t, "ERROR", (*td.lines)[0].level)
++		require.Contains(t, (*td.lines)[0].msg, "could not check whether the l1 info tree is synced")
++	})
++}
++
++func TestLogGERMissingFromL1InfoTree_RetriesAreBounded(t *testing.T) {
++	ger := common.HexToHash("0xabcd")
++	otherGER := common.HexToHash("0xef01")
++	lookupErr := errors.New("not found")
++	td := newMissingGERLogTestData(t, big.NewInt(1234567890), nil)
++
++	const retries = 2 * aggkitcommon.RetryErrorLogInterval
++	for range retries {
++		td.d.logGERMissingFromL1InfoTree(t.Context(), ger, 100, lookupErr)
++	}
++	require.Len(t, *td.lines, retries)
++	// the first RetryErrorLogBurst and then one of every RetryErrorLogInterval
++	require.Equal(t, aggkitcommon.RetryErrorLogBurst+2, countLevel(*td.lines, "WARN"))
++	require.Equal(t, retries-aggkitcommon.RetryErrorLogBurst-2, countLevel(*td.lines, "DEBUG"))
++	// a GER on L1 doesn't go away: the L1 contract is read only once
++	td.l1Client.AssertNumberOfCalls(t, "CallContract", 1)
++
++	// A different GER starts its own count
++	*td.lines = nil
++	td.d.logGERMissingFromL1InfoTree(t.Context(), otherGER, 101, lookupErr)
++	require.Equal(t, "WARN", (*td.lines)[0].level)
++	require.Contains(t, (*td.lines)[0].msg, "attempt 1")
++
++	// Once resolved, the same GER starts again
++	td.d.resetMissingGER()
++	*td.lines = nil
++	td.d.logGERMissingFromL1InfoTree(t.Context(), otherGER, 101, lookupErr)
++	require.Contains(t, (*td.lines)[0].msg, "attempt 1")
++}
++
++func TestLogGERMissingFromL1InfoTree_EscalatesWhenStuck(t *testing.T) {
++	ger := common.HexToHash("0xabcd")
++	lookupErr := errors.New("not found")
++	td := newMissingGERLogTestData(t, big.NewInt(1234567890), nil)
++	start := time.Now()
++	now := start
++	td.d.now = func() time.Time { return now }
++
++	require.True(t, td.d.logGERMissingFromL1InfoTree(t.Context(), ger, 100, lookupErr))
++	require.Equal(t, "WARN", (*td.lines)[0].level)
++
++	// Still missing well after an L1 info tree syncer following finalized would have indexed it
++	now = start.Add(missingGERStuckAfter + time.Minute)
++	require.False(t, td.d.logGERMissingFromL1InfoTree(t.Context(), ger, 100, lookupErr),
++		"no longer the expected race")
++	require.Equal(t, "ERROR", (*td.lines)[1].level)
++	require.Contains(t, (*td.lines)[1].msg, "may be stuck or misconfigured")
++}
++
++func TestLogGERMissingFromL1InfoTree_NoL1ReadForDebugLines(t *testing.T) {
++	ger := common.HexToHash("0xabcd")
++	lookupErr := errors.New("not found")
++	// GER not in L1: the cause is not cached, so it is re-read, but only for the lines that are not DEBUG
++	td := newMissingGERLogTestData(t, big.NewInt(0), nil)
++	const retries = aggkitcommon.RetryErrorLogInterval
++	for range retries {
++		require.False(t, td.d.logGERMissingFromL1InfoTree(t.Context(), ger, 100, lookupErr))
++	}
++	require.Equal(t, aggkitcommon.RetryErrorLogBurst+1, countLevel(*td.lines, "ERROR"))
++	td.l1Client.AssertNumberOfCalls(t, "CallContract", aggkitcommon.RetryErrorLogBurst+1)
++}
+diff --git a/l2gersync/evm_downloader_sovereign_test.go b/l2gersync/evm_downloader_sovereign_test.go
+index 1eb34af..aef93c9 100644
+--- a/l2gersync/evm_downloader_sovereign_test.go
++++ b/l2gersync/evm_downloader_sovereign_test.go
+@@ -2,6 +2,7 @@ package l2gersync
+ 
+ import (
+ 	"context"
++	"errors"
+ 	"fmt"
+ 	"math/big"
+ 	"testing"
+@@ -159,8 +160,8 @@ func TestDownloaderSovereign_GetInfoByGlobalExitRootErrorHandlingInAppender(t *t
+ 	tests := []struct {
+ 		name              string
+ 		getInfoByGERError error
+-		// l1InfoTreeNotSynced / isUpToDateError simulate the answer of l1InfoTreeSync.IsUpToDate. The
+-		// zero values mean "synced, no error", so a missing GER is a real (error-level) problem.
++		// l1InfoTreeNotSynced / isUpToDateError simulate the answer of l1InfoTreeSync.IsUpToDate, only asked
++		// when the L1 contract read fails (l1ContractError). The zero values mean "synced, no error".
+ 		l1InfoTreeNotSynced bool
+ 		isUpToDateError     error
+ 		l1ContractTimestamp *big.Int
+@@ -174,6 +175,8 @@ func TestDownloaderSovereign_GetInfoByGlobalExitRootErrorHandlingInAppender(t *t
+ 		l2ContractError      error
+ 		expectError          bool
+ 		expectedErrorMessage string
++		// expectNotReadyYet: the error is the expected race (wraps sync.ErrAppendNotReadyYet, logged at WARN)
++		expectNotReadyYet bool
+ 	}{
+ 		{
+ 			// With no removal event on L2 (S-log empty), the appender stays blocked.
+@@ -187,14 +190,17 @@ func TestDownloaderSovereign_GetInfoByGlobalExitRootErrorHandlingInAppender(t *t
+ 			// appender must still fail so the lookup is retried once the syncer catches up.
+ 			name:                 "l1_info_tree_not_synced_stays_blocked_to_retry",
+ 			getInfoByGERError:    fmt.Errorf("GER lookup failed"),
++			l1ContractError:      fmt.Errorf("L1 RPC unavailable"),
+ 			l1InfoTreeNotSynced:  true,
+ 			expectError:          true,
+ 			expectedErrorMessage: "failed to fetch l1 info tree for global exit root",
++			expectNotReadyYet:    true,
+ 		},
+ 		{
+ 			// L1 info tree not synced and the GER was removed from L2: the stale insert is skipped.
+ 			name:                "l1_info_tree_not_synced_removal_event_unsticks",
+ 			getInfoByGERError:   fmt.Errorf("GER lookup failed"),
++			l1ContractError:     fmt.Errorf("L1 RPC unavailable"),
+ 			l1InfoTreeNotSynced: true,
+ 			l1ContractTimestamp: big.NewInt(0),
+ 			removalLogFound:     true,
+@@ -206,6 +212,7 @@ func TestDownloaderSovereign_GetInfoByGlobalExitRootErrorHandlingInAppender(t *t
+ 			// blocked.
+ 			name:                 "is_up_to_date_error_stays_blocked",
+ 			getInfoByGERError:    fmt.Errorf("GER lookup failed"),
++			l1ContractError:      fmt.Errorf("L1 RPC unavailable"),
+ 			isUpToDateError:      fmt.Errorf("finalized block unavailable"),
+ 			expectError:          true,
+ 			expectedErrorMessage: "failed to fetch l1 info tree for global exit root",
+@@ -219,6 +226,7 @@ func TestDownloaderSovereign_GetInfoByGlobalExitRootErrorHandlingInAppender(t *t
+ 			l1ContractTimestamp:  big.NewInt(1234567890), // timestamp > 0 means GER exists
+ 			expectError:          true,
+ 			expectedErrorMessage: "failed to fetch l1 info tree for global exit root",
++			expectNotReadyYet:    true,
+ 		},
+ 		{
+ 			// Both S-log (removal event found) and S-map (L2 map reads 0) agree: removed. The
+@@ -286,8 +294,11 @@ func TestDownloaderSovereign_GetInfoByGlobalExitRootErrorHandlingInAppender(t *t
+ 			mockL2Client.EXPECT().HeaderByNumber(mock.Anything, big.NewInt(int64(fromBlock))).Return(testBlockHeader, nil).Maybe()
+ 
+ 			mockL1InfoTreeSync.EXPECT().GetInfoByGlobalExitRoot(testGER).Return(nil, tt.getInfoByGERError).Maybe()
+-			mockL1InfoTreeSync.EXPECT().IsUpToDate(mock.Anything, mockL1Client).
+-				Return(!tt.l1InfoTreeNotSynced, tt.isUpToDateError).Once()
++			// The sync status is only the fallback used to pick the log level when the L1 contract can't be read
++			if tt.l1ContractError != nil {
++				mockL1InfoTreeSync.EXPECT().IsUpToDate(mock.Anything, mockL1Client).
++					Return(!tt.l1InfoTreeNotSynced, tt.isUpToDateError).Once()
++			}
+ 
+ 			// The L1 contract read is now unconditional (informational only, does not gate the
+ 			// skip decision), so it must always be mocked.
+@@ -359,6 +370,7 @@ func TestDownloaderSovereign_GetInfoByGlobalExitRootErrorHandlingInAppender(t *t
+ 			if tt.expectError {
+ 				require.Error(t, err)
+ 				require.Contains(t, err.Error(), tt.expectedErrorMessage)
++				require.Equal(t, tt.expectNotReadyYet, errors.Is(err, sync.ErrAppendNotReadyYet))
+ 			} else {
+ 				require.NoError(t, err, "Expected no error when GER is removed from L2")
+ 			}
+diff --git a/multidownloader/config.go b/multidownloader/config.go
+index ac4347e..9d4d095 100644
+--- a/multidownloader/config.go
++++ b/multidownloader/config.go
+@@ -6,6 +6,7 @@ import (
+ 	"path"
+ 	"time"
+ 
++	aggkitcommon "github.com/agglayer/aggkit/common"
+ 	"github.com/agglayer/aggkit/config/types"
+ 	aggkittypes "github.com/agglayer/aggkit/types"
+ )
+@@ -19,6 +20,8 @@ var (
+ 	// ErrInvalidWaitPeriodToCheckCatchUp is returned when the wait period to check catch up is invalid
+ 	ErrInvalidWaitPeriodToCheckCatchUp = errors.New("MultidownloaderConfig.WaitPeriodToCheckCatchUp: " +
+ 		"wait period to check catch up must be greater than 0")
++	// ErrInvalidRetryAfterError is returned when the RetryAfterError policy is invalid
++	ErrInvalidRetryAfterError = errors.New("MultidownloaderConfig.RetryAfterError")
+ )
+ 
+ type Config struct {
+@@ -39,6 +42,12 @@ type Config struct {
+ 	PeriodToCheckReorgs types.Duration
+ 	// DeveloperMode enables developer mode features like forcing reorgs
+ 	DeveloperMode bool
++	// RetryAfterError is the policy that spaces the retries of a step (or a reorg processing) that keeps
++	// failing (e.g. the RPC is down or rate limiting), reset on success: RetryMode = "delays" (Delays, a list
++	// of concrete delays, the last one is reused) or "backoff" (InitialBackoff * BackoffMultiplier^n up to
++	// MaxBackoff). MaxRetries must be -1: the multidownloader never gives up. If RetryMode is not set, the
++	// default is used: delays 1s, 2s, 4s, 8s, 16s, 32s, 1m4s, 2m8s, 4m16s, 5m
++	RetryAfterError aggkitcommon.RetryPolicyGenericConfig `mapstructure:"RetryAfterError"`
+ }
+ 
+ const (
+@@ -48,6 +57,26 @@ const (
+ 	defaultPeriodToCheckReorgs             = time.Second * 5
+ )
+ 
++// defaultRetryAfterErrorDelays are the default delays between retries of a failing step: exponential (x2)
++// from 1s, capped at 5m (the last one is reused)
++var defaultRetryAfterErrorDelays = []time.Duration{
++	time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second,
++	64 * time.Second, 128 * time.Second, 256 * time.Second, 5 * time.Minute,
++}
++
++// newDefaultRetryAfterError returns the default RetryAfterError policy
++func newDefaultRetryAfterError() aggkitcommon.RetryPolicyGenericConfig {
++	delays := make([]types.Duration, len(defaultRetryAfterErrorDelays))
++	for i, d := range defaultRetryAfterErrorDelays {
++		delays[i] = types.NewDuration(d)
++	}
++	return aggkitcommon.RetryPolicyGenericConfig{
++		Mode:       aggkitcommon.RetryConfigModeDelays,
++		MaxRetries: aggkitcommon.MaxAttemptsInfinite,
++		Delays:     delays,
++	}
++}
++
+ func NewConfigDefault(name string, basePathDB string) Config {
+ 	if basePathDB == "" {
+ 		basePathDB = "/tmp/aggkit/"
+@@ -62,6 +91,7 @@ func NewConfigDefault(name string, basePathDB string) Config {
+ 		WaitPeriodToCheckCatchUp:        types.NewDuration(defaultWaitPeriodToCheckCatchUp),
+ 		PeriodToCheckReorgs:             types.NewDuration(defaultPeriodToCheckReorgs),
+ 		DeveloperMode:                   false,
++		RetryAfterError:                 newDefaultRetryAfterError(),
+ 	}
+ }
+ 
+@@ -75,20 +105,47 @@ func (cfg *Config) Validate() error {
+ 	if cfg.WaitPeriodToCheckCatchUp.Duration <= 0 {
+ 		return ErrInvalidWaitPeriodToCheckCatchUp
+ 	}
++	if _, err := cfg.newRetryBackoff(); err != nil {
++		return err
++	}
+ 	if cfg.BlockFinality.IsEmpty() {
+ 		return fmt.Errorf("MultidownloaderConfig.BlockFinality: block finality cannot be empty")
+ 	}
+ 	return nil
+ }
+ 
++// retryAfterError returns the RetryAfterError policy, or the default one if RetryMode is not set
++func (cfg *Config) retryAfterError() *aggkitcommon.RetryPolicyGenericConfig {
++	if cfg.RetryAfterError.Mode == aggkitcommon.RetryConfigModeNoRetries {
++		def := newDefaultRetryAfterError()
++		return &def
++	}
++	return &cfg.RetryAfterError
++}
++
++// newRetryBackoff returns the backoff used to space the retries of a failing step
++func (cfg *Config) newRetryBackoff() (*retryBackoff, error) {
++	policy := cfg.retryAfterError()
++	if policy.MaxRetries != aggkitcommon.MaxAttemptsInfinite {
++		return nil, fmt.Errorf("%w: MaxRetries must be %d (the multidownloader never gives up), got %d",
++			ErrInvalidRetryAfterError, aggkitcommon.MaxAttemptsInfinite, policy.MaxRetries)
++	}
++	handler, err := policy.NewRetryHandler()
++	if err != nil {
++		return nil, fmt.Errorf("%w: %w", ErrInvalidRetryAfterError, err)
++	}
++	return newRetryBackoff(handler), nil
++}
++
+ func (cfg *Config) String() string {
+ 	return fmt.Sprintf("MultidownloaderConfig{Enabled:%t, BlockChunkSize:%d, "+
+ 		"MaxParallelBlockHeaderRetrieval:%d, BlockFinality:%s, WaitPeriodToCheckCatchUp:%s, "+
+-		"PeriodToCheckReorgs:%s}",
++		"PeriodToCheckReorgs:%s, RetryAfterError:%s}",
+ 		cfg.Enabled,
+ 		cfg.BlockChunkSize,
+ 		cfg.MaxParallelBlockHeaderRetrieval,
+ 		cfg.BlockFinality.String(),
+ 		cfg.WaitPeriodToCheckCatchUp.String(),
+-		cfg.PeriodToCheckReorgs.String())
++		cfg.PeriodToCheckReorgs.String(),
++		cfg.retryAfterError().String())
+ }
+diff --git a/multidownloader/config_test.go b/multidownloader/config_test.go
+index 32564e8..4e84e64 100644
+--- a/multidownloader/config_test.go
++++ b/multidownloader/config_test.go
+@@ -2,7 +2,9 @@ package multidownloader
+ 
+ import (
+ 	"testing"
++	"time"
+ 
++	aggkitcommon "github.com/agglayer/aggkit/common"
+ 	"github.com/agglayer/aggkit/config/types"
+ 	aggkittypes "github.com/agglayer/aggkit/types"
+ 	"github.com/stretchr/testify/require"
+@@ -17,6 +19,7 @@ func TestNewConfigDefault(t *testing.T) {
+ 	require.Equal(t, aggkittypes.FinalizedBlock, cfg.BlockFinality, "BlockFinality should be FinalizedBlock")
+ 	require.Equal(t, types.NewDuration(defaultWaitPeriodToCheckCatchUp), cfg.WaitPeriodToCheckCatchUp, "WaitPeriodToCheckCatchUp should be 10 seconds")
+ 	require.Equal(t, types.NewDuration(defaultPeriodToCheckReorgs), cfg.PeriodToCheckReorgs, "PeriodToCheckReorgs should be 5 seconds")
++	require.Equal(t, newDefaultRetryAfterError(), cfg.RetryAfterError)
+ 
+ 	require.True(t, cfg.Enabled, "Enabled should be true by default")
+ }
+@@ -50,6 +53,43 @@ func TestConfig_Validate(t *testing.T) {
+ 			expectError: true,
+ 			errorMsg:    "MultidownloaderConfig.BlockChunkSize",
+ 		},
++		{
++			name: "unset RetryAfterError uses the default",
++			modifyConfig: func(cfg *Config) {
++				cfg.RetryAfterError = aggkitcommon.RetryPolicyGenericConfig{}
++			},
++			expectError: false,
++		},
++		{
++			name: "RetryAfterError with finite MaxRetries",
++			modifyConfig: func(cfg *Config) {
++				cfg.RetryAfterError.MaxRetries = 3
++			},
++			expectError: true,
++			errorMsg:    "MultidownloaderConfig.RetryAfterError: MaxRetries must be -1",
++		},
++		{
++			name: "RetryAfterError delays mode without delays",
++			modifyConfig: func(cfg *Config) {
++				cfg.RetryAfterError.Delays = nil
++			},
++			expectError: true,
++			errorMsg:    "MultidownloaderConfig.RetryAfterError",
++		},
++		{
++			name: "RetryAfterError backoff mode with invalid multiplier",
++			modifyConfig: func(cfg *Config) {
++				cfg.RetryAfterError = aggkitcommon.RetryPolicyGenericConfig{
++					Mode:              aggkitcommon.RetryConfigModeBackoff,
++					MaxRetries:        aggkitcommon.MaxAttemptsInfinite,
++					InitialBackoff:    types.NewDuration(time.Second),
++					MaxBackoff:        types.NewDuration(time.Minute),
++					BackoffMultiplier: 1,
++				}
++			},
++			expectError: true,
++			errorMsg:    "MultidownloaderConfig.RetryAfterError",
++		},
+ 		{
+ 			name: "zero MaxParallelBlockHeaderRetrieval",
+ 			modifyConfig: func(cfg *Config) {
+diff --git a/multidownloader/e2e_test.go b/multidownloader/e2e_test.go
+index 8904cc6..2ce2357 100644
+--- a/multidownloader/e2e_test.go
++++ b/multidownloader/e2e_test.go
+@@ -10,6 +10,7 @@ import (
+ 	"testing"
+ 	"time"
+ 
++	aggkitcommon "github.com/agglayer/aggkit/common"
+ 	configtypes "github.com/agglayer/aggkit/config/types"
+ 	"github.com/agglayer/aggkit/etherman"
+ 	"github.com/agglayer/aggkit/log"
+@@ -219,6 +220,12 @@ func buildL1Simulated(t *testing.T) *mdrE2ESimulatedEnv {
+ func newMultidownloader(t *testing.T, testData *mdrE2ESimulatedEnv) *EVMMultidownloader {
+ 	t.Helper()
+ 	cfg := NewConfigDefault("e2e_test", t.TempDir())
++	// A step that fails while the simulated chain is being forked is retried almost at once
++	cfg.RetryAfterError = aggkitcommon.RetryPolicyGenericConfig{
++		Mode:       aggkitcommon.RetryConfigModeDelays,
++		MaxRetries: aggkitcommon.MaxAttemptsInfinite,
++		Delays:     []configtypes.Duration{configtypes.NewDuration(10 * time.Millisecond)},
++	}
+ 	// This log logger will only log errors to avoid cluttering the test output
+ 	logger, _, err := log.NewLogger(log.Config{
+ 		Level:       "error",
+diff --git a/multidownloader/evm_multidownloader.go b/multidownloader/evm_multidownloader.go
+index 06340d9..e149de4 100644
+--- a/multidownloader/evm_multidownloader.go
++++ b/multidownloader/evm_multidownloader.go
+@@ -252,6 +252,11 @@ func (dh *EVMMultidownloader) startNumLoops(ctx context.Context, numLoopsToExecu
+ 
+ 	dh.statistics.StartSyncing()
+ 	numLoops := 0
++	// stepBackoff spaces the retries of a failing step, so a failing or rate-limiting RPC isn't hammered
++	stepBackoff, err := dh.cfg.newRetryBackoff()
++	if err != nil {
++		return err
++	}
+ 	for {
+ 		// This is for debug, when reach the number of loops it returns to allow testing
+ 		if numLoops == numLoopsToExecute {
+@@ -270,46 +275,78 @@ func (dh *EVMMultidownloader) startNumLoops(ctx context.Context, numLoopsToExecu
+ 		} else {
+ 			err = dh.StartStep(runCtx)
+ 		}
++		if err == nil {
++			if failures := stepBackoff.Succeeded(); failures > 0 {
++				dh.log.Infof("multidownloader step succeeded after %d consecutive failures", failures)
++			}
++			continue
++		}
++		if runCtx.Err() != nil {
++			// stopping: the step failed because it was cancelled, it is not a failure to retry
++			dh.log.Infof("EVMMultidownloader.Start: context done, exiting...")
++			return runCtx.Err()
++		}
++		reorgErr := mdrtypes.CastDetectedReorgError(err)
++		if reorgErr == nil {
++			delay, mustLog := stepBackoff.Failed()
++			if mustLog {
++				dh.log.Warnf("Error running multidownloader (consecutive failures: %d, retrying in %s): %s",
++					stepBackoff.Failures(), delay, err.Error())
++			}
++			if waitErr := waitOrDone(runCtx, delay); waitErr != nil {
++				dh.log.Infof("EVMMultidownloader.Start: context done while waiting to retry, exiting...")
++				return waitErr
++			}
++			continue
++		}
++		// A reorg is not a failure of the step
++		stepBackoff.Succeeded()
++		dh.log.Warnf("Reorg detected: %s", reorgErr.Error())
++		reorgBackoff, err := dh.cfg.newRetryBackoff()
+ 		if err != nil {
+-			reorgErr := mdrtypes.CastDetectedReorgError(err)
+-			if reorgErr == nil {
+-				dh.log.Warnf("Error running multidownloader: %s ", err.Error())
+-				time.Sleep(time.Millisecond) // Brief pause before retry
+-				continue
++			return err
++		}
++		for {
++			dh.mutex.Lock()
++			// check if context is done during reorg processing
++			if runCtx.Err() != nil {
++				dh.mutex.Unlock()
++				dh.log.Infof("EVMMultidownloader.Start: context done during reorg processing, exiting...")
++				return runCtx.Err()
+ 			}
+-			dh.log.Warnf("Reorg detected: %s", reorgErr.Error())
+-			for {
+-				dh.mutex.Lock()
+-				// check if context is done during reorg processing
+-				if runCtx.Err() != nil {
+-					dh.mutex.Unlock()
+-					dh.log.Infof("EVMMultidownloader.Start: context done during reorg processing, exiting...")
+-					return runCtx.Err()
+-				}
+ 
+-				dh.log.Infof("Processing reorg at block number %d...", reorgErr.OffendingBlockNumber)
+-				err = dh.reorgProcessor.ProcessReorg(runCtx, *reorgErr, dh.cfg.BlockFinality)
+-				if err != nil {
+-					dh.mutex.Unlock()
+-					dh.log.Warnf("Error running reorg multidownloader: %s", err.Error())
+-					time.Sleep(1 * time.Second)
+-					continue
+-				}
+-				newState, err := dh.newStateFromStorage(ctx)
+-				if err != nil {
+-					dh.mutex.Unlock()
+-					dh.log.Warnf("Error recreating state after reorg processing: %s", err.Error())
+-					time.Sleep(1 * time.Second)
+-					continue
+-				}
+-				dh.state = newState
++			dh.log.Infof("Processing reorg at block number %d...", reorgErr.OffendingBlockNumber)
++			err = dh.reorgProcessor.ProcessReorg(runCtx, *reorgErr, dh.cfg.BlockFinality)
++			if err != nil {
+ 				dh.mutex.Unlock()
+-				break
++				dh.retryReorgProcessingAfter(runCtx, reorgBackoff, "Error running reorg multidownloader", err)
++				continue
++			}
++			newState, err := dh.newStateFromStorage(ctx)
++			if err != nil {
++				dh.mutex.Unlock()
++				dh.retryReorgProcessingAfter(runCtx, reorgBackoff,
++					"Error recreating state after reorg processing", err)
++				continue
+ 			}
++			dh.state = newState
++			dh.mutex.Unlock()
++			break
+ 		}
+ 	}
+ }
+ 
++// retryReorgProcessingAfter logs (rate limited) the error of a reorg processing attempt and waits the backoff
++// delay before the next attempt. If runCtx is done it returns at once: the caller loop checks it and exits
++func (dh *EVMMultidownloader) retryReorgProcessingAfter(runCtx context.Context, backoff *retryBackoff,
++	msg string, err error) {
++	delay, mustLog := backoff.Failed()
++	if mustLog {
++		dh.log.Warnf("%s (consecutive failures: %d, retrying in %s): %s", msg, backoff.Failures(), delay, err.Error())
++	}
++	_ = waitOrDone(runCtx, delay)
++}
++
+ // Stop gracefully stops the multidownloader if it's running
+ func (dh *EVMMultidownloader) Stop(ctx context.Context) error {
+ 	dh.mutex.Lock()
+diff --git a/multidownloader/retry_backoff.go b/multidownloader/retry_backoff.go
+new file mode 100644
+index 0000000..3dab36d
+--- /dev/null
++++ b/multidownloader/retry_backoff.go
+@@ -0,0 +1,66 @@
++package multidownloader
++
++import (
++	"context"
++	"time"
++
++	commontypes "github.com/agglayer/aggkit/common/types"
++)
++
++// logEveryNFailures is how often a persistent error is logged again, besides the first occurrence and every
++// power of two of consecutive failures
++const logEveryNFailures = 20
++
++// retryBackoff spaces the retries of an operation that keeps failing, following a retry policy
++// (aggkitcommon.RetryPolicyGenericConfig: a list of concrete delays or an exponential backoff). The n-th
++// consecutive failure waits the policy delay for attempt n-1 (the last one is reused). A success resets it.
++// It also decides when a repeated failure is worth logging, so a persistently failing endpoint doesn't
++// produce one log line per retry.
++// It is not safe for concurrent use.
++type retryBackoff struct {
++	handler commontypes.RetryHandler
++	// failures is the number of consecutive failures since the last success
++	failures int
++}
++
++// newRetryBackoff returns a backoff that takes the delays from handler
++func newRetryBackoff(handler commontypes.RetryHandler) *retryBackoff {
++	return &retryBackoff{handler: handler}
++}
++
++// Failed records a failure and returns how long to wait before retrying and if this failure must be logged:
++// the first one, every power of two and every logEveryNFailures consecutive failures. The error text is not
++// taken into account on purpose: errors that embed changing details (request ids, block numbers) would
++// otherwise bypass the limit
++func (b *retryBackoff) Failed() (time.Duration, bool) {
++	b.failures++
++	mustLog := b.failures&(b.failures-1) == 0 || b.failures%logEveryNFailures == 0
++	return b.handler.Delay(b.failures - 1), mustLog
++}
++
++// Succeeded resets the backoff and returns the number of consecutive failures before this success
++func (b *retryBackoff) Succeeded() int {
++	failures := b.failures
++	b.failures = 0
++	return failures
++}
++
++// Failures returns the number of consecutive failures since the last success
++func (b *retryBackoff) Failures() int {
++	return b.failures
++}
++
++// waitOrDone waits for d or until ctx is done, whichever happens first. It returns ctx.Err() if ctx is done
++func waitOrDone(ctx context.Context, d time.Duration) error {
++	if d <= 0 {
++		return ctx.Err()
++	}
++	timer := time.NewTimer(d)
++	defer timer.Stop()
++	select {
++	case <-ctx.Done():
++		return ctx.Err()
++	case <-timer.C:
++		return nil
++	}
++}
+diff --git a/multidownloader/retry_backoff_test.go b/multidownloader/retry_backoff_test.go
+new file mode 100644
+index 0000000..cb78d0b
+--- /dev/null
++++ b/multidownloader/retry_backoff_test.go
+@@ -0,0 +1,115 @@
++package multidownloader
++
++import (
++	"context"
++	"errors"
++	"testing"
++	"time"
++
++	aggkitcommon "github.com/agglayer/aggkit/common"
++	"github.com/agglayer/aggkit/config/types"
++	"github.com/stretchr/testify/require"
++)
++
++func newTestRetryBackoff(t *testing.T, policy aggkitcommon.RetryPolicyGenericConfig) *retryBackoff {
++	t.Helper()
++	cfg := Config{RetryAfterError: policy}
++	b, err := cfg.newRetryBackoff()
++	require.NoError(t, err)
++	return b
++}
++
++func TestRetryBackoff_DefaultDelaysAreExponentialAndReset(t *testing.T) {
++	b := newTestRetryBackoff(t, newDefaultRetryAfterError())
++
++	expected := []time.Duration{
++		time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second,
++		64 * time.Second, 128 * time.Second, 256 * time.Second,
++		5 * time.Minute, 5 * time.Minute, 5 * time.Minute, // the last one is reused
++	}
++	for i, want := range expected {
++		delay, _ := b.Failed()
++		require.Equal(t, want, delay, "failure %d", i+1)
++	}
++	require.Equal(t, len(expected), b.Failures())
++
++	require.Equal(t, len(expected), b.Succeeded())
++	require.Equal(t, 0, b.Failures())
++	delay, mustLog := b.Failed()
++	require.Equal(t, time.Second, delay, "the delays must start again after a success")
++	require.True(t, mustLog, "the first failure after a success must be logged")
++}
++
++func TestRetryBackoff_UnsetPolicyUsesTheDefault(t *testing.T) {
++	b := newTestRetryBackoff(t, aggkitcommon.RetryPolicyGenericConfig{})
++	for _, want := range defaultRetryAfterErrorDelays {
++		delay, _ := b.Failed()
++		require.Equal(t, want, delay)
++	}
++}
++
++func TestRetryBackoff_BackoffMode(t *testing.T) {
++	b := newTestRetryBackoff(t, aggkitcommon.RetryPolicyGenericConfig{
++		Mode:              aggkitcommon.RetryConfigModeBackoff,
++		MaxRetries:        aggkitcommon.MaxAttemptsInfinite,
++		InitialBackoff:    types.NewDuration(time.Second),
++		MaxBackoff:        types.NewDuration(5 * time.Second),
++		BackoffMultiplier: 2,
++	})
++	for i, want := range []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 5 * time.Second,
++		5 * time.Second} {
++		delay, _ := b.Failed()
++		require.Equal(t, want, delay, "failure %d", i+1)
++	}
++}
++
++func TestRetryBackoff_LogsAreBounded(t *testing.T) {
++	b := newTestRetryBackoff(t, newDefaultRetryAfterError())
++	logged := []int{}
++	for i := 1; i <= 100; i++ {
++		if _, mustLog := b.Failed(); mustLog {
++			logged = append(logged, i)
++		}
++	}
++	// first, powers of two and every logEveryNFailures
++	require.Equal(t, []int{1, 2, 4, 8, 16, 20, 32, 40, 60, 64, 80, 100}, logged)
++}
++
++func TestWaitOrDone(t *testing.T) {
++	require.NoError(t, waitOrDone(t.Context(), time.Millisecond))
++	require.NoError(t, waitOrDone(t.Context(), 0))
++
++	ctx, cancel := context.WithCancel(t.Context())
++	cancel()
++	start := time.Now()
++	require.ErrorIs(t, waitOrDone(ctx, time.Hour), context.Canceled)
++	require.Less(t, time.Since(start), time.Second)
++	require.ErrorIs(t, waitOrDone(ctx, 0), context.Canceled)
++}
++
++func TestStartNumLoops_CancelInterruptsTheRetryBackoff(t *testing.T) {
++	testData := newEVMMultidownloaderTestData(t, false)
++	testData.mdr.cfg.RetryAfterError = aggkitcommon.RetryPolicyGenericConfig{
++		Mode:       aggkitcommon.RetryConfigModeDelays,
++		MaxRetries: aggkitcommon.MaxAttemptsInfinite,
++		Delays:     []types.Duration{types.NewDuration(time.Hour)},
++	}
++	testData.mdr.state = NewEmptyState()
++	testData.mdr.debug = NewEVMMultidownloaderDebug()
++	testData.mdr.debug.debugStepForcedReturnError = errors.New("429 Too Many Requests")
++
++	ctx, cancel := context.WithCancel(t.Context())
++	done := make(chan error, 1)
++	go func() {
++		done <- testData.mdr.startNumLoops(ctx, 2)
++	}()
++	// Let the loop fail and start waiting the (1h) backoff
++	time.Sleep(50 * time.Millisecond)
++	cancel()
++	select {
++	case err := <-done:
++		require.ErrorIs(t, err, context.Canceled)
++	case <-time.After(5 * time.Second):
++		t.Fatal("cancelling the context must interrupt the retry backoff")
++	}
++}
+diff --git a/multidownloader/sync/evmdownloader.go b/multidownloader/sync/evmdownloader.go
+index 38ad6fc..29c4c00 100644
+--- a/multidownloader/sync/evmdownloader.go
++++ b/multidownloader/sync/evmdownloader.go
+@@ -286,7 +286,7 @@ func (d *EVMDownloader) appendLog(ctx context.Context, block *sync.EVMBlock, log
+ 		err := appenderFn(block, log)
+ 		if err != nil {
+ 			attempts++
+-			d.logger.Errorf("error trying to append log (attempt %d): %v", attempts, err)
++			sync.LogAppendRetry(d.logger, attempts, err)
+ 			d.rh.Handle(ctx, "appendLogs", attempts)
+ 			continue
+ 		}
+diff --git a/proxy/cmd/run.go b/proxy/cmd/run.go
+index 49cbdf6..88bf031 100644
+--- a/proxy/cmd/run.go
++++ b/proxy/cmd/run.go
+@@ -14,6 +14,7 @@ import (
+ 	"github.com/agglayer/aggkit/bridgetracker"
+ 	bridgetrackerdb "github.com/agglayer/aggkit/bridgetracker/db"
+ 	"github.com/agglayer/aggkit/bridgetracker/sources"
++	aggkitcommon "github.com/agglayer/aggkit/common"
+ 	"github.com/agglayer/aggkit/etherman"
+ 	ethermanconfig "github.com/agglayer/aggkit/etherman/config"
+ 	"github.com/agglayer/aggkit/log"
+@@ -102,7 +103,7 @@ func start(cliCtx *cli.Context) error {
+ // runL1Client dials the L1 JSON-RPC endpoint. It is always required: the bridge service finder
+ // enumerates the rollup manager's networks and polls its events through it.
+ func runL1Client(ctx context.Context, rpcClientCfg ethermanconfig.RPCClientConfig) aggkittypes.EthClienter {
+-	log.Debugf("dialing L1 client at: %s", rpcClientCfg.URL)
++	log.Debugf("dialing L1 client at: %s", aggkitcommon.URLSchemeHost(rpcClientCfg.URL))
+ 
+ 	if rpcClientCfg.Mode != ethermanconfig.RPCModeBasic {
+ 		log.Fatalf("only basic RPC mode is supported for L1 client, got: %s", rpcClientCfg.Mode)
+@@ -111,7 +112,7 @@ func runL1Client(ctx context.Context, rpcClientCfg ethermanconfig.RPCClientConfi
+ 	logger := log.WithFields("module", "l1client")
+ 	ethClient, err := etherman.NewRPCClient(ctx, logger, rpcClientCfg)
+ 	if err != nil {
+-		log.Fatalf("failed to create client for L1 using URL: %s. Err:%v", rpcClientCfg.URL, err)
++		log.Fatalf("failed to create client for L1 using URL: %s. Err:%v", aggkitcommon.URLSchemeHost(rpcClientCfg.URL), err)
+ 	}
+ 
+ 	return ethClient
+diff --git a/sync/append_retry_log.go b/sync/append_retry_log.go
+new file mode 100644
+index 0000000..6162652
+--- /dev/null
++++ b/sync/append_retry_log.go
+@@ -0,0 +1,34 @@
++package sync
++
++import (
++	"errors"
++
++	aggkitcommon "github.com/agglayer/aggkit/common"
++)
++
++// ErrAppendNotReadyYet can be wrapped by a LogAppender error when the failure is an expected, transient
++// condition that resolves by itself (e.g. data from another syncer that is still catching up). The downloader
++// still retries the log, but logs the retries at WARN instead of ERROR
++var ErrAppendNotReadyYet = errors.New("not ready yet, will retry")
++
++// appendRetryLogger is the subset of the logger used to log the retries of an appender
++type appendRetryLogger interface {
++	Debugf(format string, args ...interface{})
++	Warnf(format string, args ...interface{})
++	Errorf(format string, args ...interface{})
++}
++
++// LogAppendRetry logs a failed attempt to append a log. The level is WARN if err wraps ErrAppendNotReadyYet and
++// ERROR otherwise, but only for the attempts selected by aggkitcommon.ShouldLogRetryAtError (the first ones and
++// then one of every RetryErrorLogInterval); the rest are logged at DEBUG, so a log retried for a long time
++// doesn't flood the logs
++func LogAppendRetry(logger appendRetryLogger, attempts int, err error) {
++	logf := logger.Errorf
++	switch {
++	case !aggkitcommon.ShouldLogRetryAtError(attempts):
++		logf = logger.Debugf
++	case errors.Is(err, ErrAppendNotReadyYet):
++		logf = logger.Warnf
++	}
++	logf("error trying to append log (attempt %d): %v", attempts, err)
++}
+diff --git a/sync/append_retry_log_test.go b/sync/append_retry_log_test.go
+new file mode 100644
+index 0000000..ab3c58b
+--- /dev/null
++++ b/sync/append_retry_log_test.go
+@@ -0,0 +1,46 @@
++package sync
++
++import (
++	"errors"
++	"fmt"
++	"testing"
++
++	aggkitcommon "github.com/agglayer/aggkit/common"
++	"github.com/stretchr/testify/require"
++)
++
++type levelRecorder struct {
++	levels []string
++}
++
++func (r *levelRecorder) Debugf(string, ...interface{}) { r.levels = append(r.levels, "DEBUG") }
++func (r *levelRecorder) Warnf(string, ...interface{})  { r.levels = append(r.levels, "WARN") }
++func (r *levelRecorder) Errorf(string, ...interface{}) { r.levels = append(r.levels, "ERROR") }
++
++func TestLogAppendRetry(t *testing.T) {
++	notReady := fmt.Errorf("GER not in the l1 info tree (%w): not found", ErrAppendNotReadyYet)
++	other := errors.New("db error")
++
++	tests := []struct {
++		name     string
++		attempts int
++		err      error
++		expected string
++	}{
++		{name: "expected race is WARN", attempts: 1, err: notReady, expected: "WARN"},
++		{name: "other errors are ERROR", attempts: 1, err: other, expected: "ERROR"},
++		{name: "past the burst is DEBUG (not ready)", attempts: aggkitcommon.RetryErrorLogBurst + 1, err: notReady,
++			expected: "DEBUG"},
++		{name: "past the burst is DEBUG (other)", attempts: aggkitcommon.RetryErrorLogBurst + 1, err: other,
++			expected: "DEBUG"},
++		{name: "every interval is logged again", attempts: aggkitcommon.RetryErrorLogInterval, err: other,
++			expected: "ERROR"},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			r := &levelRecorder{}
++			LogAppendRetry(r, tt.attempts, tt.err)
++			require.Equal(t, []string{tt.expected}, r.levels)
++		})
++	}
++}
+diff --git a/sync/evmdownloader.go b/sync/evmdownloader.go
+index 0b53174..cbd216d 100644
+--- a/sync/evmdownloader.go
++++ b/sync/evmdownloader.go
+@@ -567,7 +567,8 @@ func (d *EVMDownloaderImplementation) getEventsByBlockRangeWithRetry(
+ 					break
+ 				}
+ 				attempts++
+-				d.log.Error("error trying to append log: ", err)
++				// The same log can be retried for a long time (e.g. a GER not yet in the l1 info tree)
++				LogAppendRetry(d.log, attempts, err)
+ 				d.rh.Handle(ctx, "appendLogs", attempts)
+ 			}
+ 		}
+diff --git a/tools/exit_certificate_claimer/service/derive.go b/tools/exit_certificate_claimer/service/derive.go
+index d5b311b..2cbe602 100644
+--- a/tools/exit_certificate_claimer/service/derive.go
++++ b/tools/exit_certificate_claimer/service/derive.go
+@@ -7,6 +7,7 @@ import (
+ 	"path/filepath"
+ 
+ 	"github.com/0xPolygon/cdk-contracts-tooling/contracts/aggchain-multisig/aggchainbase"
++	aggkitcommon "github.com/agglayer/aggkit/common"
+ 	"github.com/agglayer/aggkit/log"
+ 	exitcertificate "github.com/agglayer/aggkit/tools/exit_certificate"
+ 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+@@ -118,7 +119,7 @@ func resolveRollupManager(ctx context.Context, ec *exitcertificate.Config) (stri
+ 
+ 	l1Client, err := ethclient.DialContext(ctx, ec.L1RPCURL)
+ 	if err != nil {
+-		return "", fmt.Errorf("dialing L1 RPC %q: %w", ec.L1RPCURL, err)
++		return "", fmt.Errorf("dialing L1 RPC %q: %w", aggkitcommon.URLSchemeHost(ec.L1RPCURL), err)
+ 	}
+ 	defer l1Client.Close()
+ 
+diff --git a/tools/exit_certificate_claimer/service/l1infotree.go b/tools/exit_certificate_claimer/service/l1infotree.go
+index c8ba11f..7150bb1 100644
+--- a/tools/exit_certificate_claimer/service/l1infotree.go
++++ b/tools/exit_certificate_claimer/service/l1infotree.go
+@@ -7,6 +7,7 @@ import (
+ 	"path/filepath"
+ 	"time"
+ 
++	aggkitcommon "github.com/agglayer/aggkit/common"
+ 	configtypes "github.com/agglayer/aggkit/config/types"
+ 	"github.com/agglayer/aggkit/db"
+ 	"github.com/agglayer/aggkit/etherman"
+@@ -94,7 +95,7 @@ func OpenL1InfoTree(
+ 		Mode: ethermanconfig.RPCModeBasic,
+ 	})
+ 	if err != nil {
+-		return nil, fmt.Errorf("dialing L1 RPC %q: %w", cfg.RPCURL, err)
++		return nil, fmt.Errorf("dialing L1 RPC %q: %w", aggkitcommon.URLSchemeHost(cfg.RPCURL), err)
+ 	}
+ 
+ 	// The multidownloader keeps its own storage and reorg processor next to the L1 Info Tree DB,
+diff --git a/tree/appendonlytree.go b/tree/appendonlytree.go
+index d52134c..8719b43 100644
+--- a/tree/appendonlytree.go
++++ b/tree/appendonlytree.go
+@@ -12,6 +12,9 @@ import (
+ 	"github.com/ethereum/go-ethereum/common"
+ )
+ 
++// cacheNotInitialized is the lastIndex value that forces the cache to be rebuilt from the database
++const cacheNotInitialized int64 = -2
++
+ var (
+ 	ErrInvalidIndex                 = errors.New("invalid index")
+ 	_               types.FullTreer = (*AppendOnlyTree)(nil)
+@@ -31,7 +34,7 @@ func NewAppendOnlyTree(db *sql.DB, dbPrefix string) *AppendOnlyTree {
+ 		Tree: t,
+ 		// -1 is used to indicate no leafs, 0 means the first leaf is added (at index 0) and so on.
+ 		// In order to differentiate the "cache not initialised" we need any value smaller than -1
+-		lastIndex: -2,
++		lastIndex: cacheNotInitialized,
+ 	}
+ }
+ 
+@@ -50,19 +53,21 @@ func (t *AppendOnlyTree) PutLeaf(tx dbtypes.Txer,
+ 			return common.Hash{}, ErrInvalidIndex
+ 		}
+ 	}
+-	// Calculate new tree nodes
++	// Calculate new tree nodes. The cache is updated on a copy so a failure
++	// before the leaf is stored leaves the tree untouched
++	newLeftCache := t.lastLeftCache
+ 	currentChildHash := leaf.Hash
+ 	newNodes := []types.TreeNode{}
+ 	for h := uint8(0); h < types.DefaultHeight; h++ {
+ 		var parent types.TreeNode
+ 		if leaf.Index&(1<<h) > 0 {
+ 			// Add child to the right
+-			parent = newTreeNode(t.lastLeftCache[h], currentChildHash)
++			parent = newTreeNode(newLeftCache[h], currentChildHash)
+ 		} else {
+ 			// Add child to the left
+ 			parent = newTreeNode(currentChildHash, t.zeroHashes[h])
+ 			// Update cache
+-			t.lastLeftCache[h] = currentChildHash
++			newLeftCache[h] = currentChildHash
+ 		}
+ 		currentChildHash = parent.Hash
+ 		newNodes = append(newNodes, parent)
+@@ -82,16 +87,21 @@ func (t *AppendOnlyTree) PutLeaf(tx dbtypes.Txer,
+ 	if err := t.storeNodes(tx, newNodes); err != nil {
+ 		return common.Hash{}, err
+ 	}
++	t.lastLeftCache = newLeftCache
+ 	t.lastIndex++
++	// The cache can't be partially undone leaf by leaf, so it is discarded and
++	// rebuilt from the database on the next PutLeaf
+ 	tx.AddRollbackCallback(func() {
+-		log.Debugf("decreasing index due to rollback")
+-		t.lastIndex--
++		log.Debugf("invalidating the cache due to rollback")
++		t.lastIndex = cacheNotInitialized
+ 	})
+ 	return currentChildHash, nil
+ }
+ 
+ // initCache initializes the lastLeftCache and lastIndex values
+ func (t *AppendOnlyTree) initCache(tx dbtypes.Txer) error {
++	// if the rebuild fails, the cache must not be reused on the next PutLeaf
++	t.lastIndex = cacheNotInitialized
+ 	siblings := [types.DefaultHeight]common.Hash{}
+ 	lastRoot, err := t.GetLastRoot(tx)
+ 	if err != nil {
+@@ -102,9 +112,9 @@ func (t *AppendOnlyTree) initCache(tx dbtypes.Txer) error {
+ 		}
+ 		return err
+ 	}
+-	t.lastIndex = int64(lastRoot.Index)
++	lastIndex := int64(lastRoot.Index)
+ 	currentNodeHash := lastRoot.Hash
+-	index := t.lastIndex
++	index := lastIndex
+ 	// It starts in height-1 because 0 is the level of the leafs
+ 	for h := int(types.DefaultHeight - 1); h >= 0; h-- {
+ 		currentNode, err := t.getRHTNode(tx, currentNodeHash)
+@@ -130,6 +140,8 @@ func (t *AppendOnlyTree) initCache(tx dbtypes.Txer) error {
+ 		siblings[i], siblings[j] = siblings[j], siblings[i]
+ 	}
+ 
++	// lastIndex and the cache are only updated together, once the cache was fully rebuilt
++	t.lastIndex = lastIndex
+ 	t.lastLeftCache = siblings
+ 	return nil
+ }
+diff --git a/tree/appendonlytree_test.go b/tree/appendonlytree_test.go
+new file mode 100644
+index 0000000..ba395b3
+--- /dev/null
++++ b/tree/appendonlytree_test.go
+@@ -0,0 +1,218 @@
++package tree
++
++import (
++	"context"
++	"fmt"
++	"testing"
++
++	"github.com/agglayer/aggkit/db"
++	dbtypes "github.com/agglayer/aggkit/db/types"
++	"github.com/agglayer/aggkit/tree/types"
++	"github.com/ethereum/go-ethereum/common"
++	"github.com/stretchr/testify/require"
++)
++
++func testLeaf(i int) types.Leaf {
++	return types.Leaf{
++		Index: uint32(i),
++		Hash:  common.HexToHash(fmt.Sprintf("%x", i+1)),
++	}
++}
++
++func putLeavesInTx(t *testing.T, tree *AppendOnlyTree, tx dbtypes.Txer, from, to int) {
++	t.Helper()
++
++	for i := from; i < to; i++ {
++		_, err := tree.PutLeaf(tx, uint64(i), 0, testLeaf(i))
++		require.NoError(t, err)
++	}
++}
++
++func referenceRoot(t *testing.T, numLeaves int) types.Root {
++	t.Helper()
++
++	treeDB := createTreeDBForTest(t)
++	tree := NewAppendOnlyTree(treeDB, "")
++	tx, err := db.NewTx(context.Background(), treeDB)
++	require.NoError(t, err)
++	putLeavesInTx(t, tree, tx, 0, numLeaves)
++	require.NoError(t, tx.Commit())
++
++	root, err := tree.GetLastRoot(nil)
++	require.NoError(t, err)
++	return root
++}
++
++func TestAppendOnlyTree_PutLeafRollback(t *testing.T) {
++	tests := []struct {
++		name string
++		// leaves 0..committed-1 are committed before the failing tx
++		committed int
++		// leaves committed..rolledBackUntil-1 are put and rolled back
++		rolledBackUntil int
++		// the tx is retried up to this leaf (exclusive) and committed
++		finalLeaves int
++	}{
++		{name: "two leaves crossing a boundary", committed: 1, rolledBackUntil: 3, finalLeaves: 3},
++		{name: "odd index followed by the next one", committed: 3, rolledBackUntil: 5, finalLeaves: 5},
++		{name: "leaves across several levels", committed: 3, rolledBackUntil: 9, finalLeaves: 9},
++		{name: "rolled back more leaves than are retried", committed: 1, rolledBackUntil: 10, finalLeaves: 4},
++		{name: "retry adds more leaves than were rolled back", committed: 1, rolledBackUntil: 3, finalLeaves: 12},
++		{name: "nothing committed before", committed: 0, rolledBackUntil: 7, finalLeaves: 7},
++	}
++
++	for _, tc := range tests {
++		t.Run(tc.name, func(t *testing.T) {
++			expected := referenceRoot(t, tc.finalLeaves)
++
++			treeDB := createTreeDBForTest(t)
++			tree := NewAppendOnlyTree(treeDB, "")
++
++			if tc.committed > 0 {
++				tx, err := db.NewTx(context.Background(), treeDB)
++				require.NoError(t, err)
++				putLeavesInTx(t, tree, tx, 0, tc.committed)
++				require.NoError(t, tx.Commit())
++			}
++
++			tx, err := db.NewTx(context.Background(), treeDB)
++			require.NoError(t, err)
++			putLeavesInTx(t, tree, tx, tc.committed, tc.rolledBackUntil)
++			require.NoError(t, tx.Rollback())
++
++			tx, err = db.NewTx(context.Background(), treeDB)
++			require.NoError(t, err)
++			putLeavesInTx(t, tree, tx, tc.committed, tc.finalLeaves)
++			require.NoError(t, tx.Commit())
++
++			root, err := tree.GetLastRoot(nil)
++			require.NoError(t, err)
++			require.Equal(t, expected.Hash, root.Hash)
++			require.Equal(t, expected.Index, root.Index)
++
++			// a tree restarted from the stored data agrees with the cached one
++			restarted := NewAppendOnlyTree(treeDB, "")
++			tx, err = db.NewTx(context.Background(), treeDB)
++			require.NoError(t, err)
++			require.NoError(t, restarted.initCache(tx))
++			require.NoError(t, tx.Rollback())
++			require.Equal(t, restarted.lastLeftCache, tree.lastLeftCache)
++			require.Equal(t, restarted.lastIndex, tree.lastIndex)
++		})
++	}
++}
++
++func TestAppendOnlyTree_PutLeafStoreRootFails(t *testing.T) {
++	expected := referenceRoot(t, 3)
++	rootAfterTwoLeaves := referenceRoot(t, 2)
++	rootAfterThreeLeaves := expected
++
++	treeDB := createTreeDBForTest(t)
++	tree := NewAppendOnlyTree(treeDB, "")
++
++	tx, err := db.NewTx(context.Background(), treeDB)
++	require.NoError(t, err)
++	putLeavesInTx(t, tree, tx, 0, 1)
++	require.NoError(t, tx.Commit())
++
++	// a root with the same hash as the one of leaf 2 makes storeRoot fail for that leaf
++	_, err = treeDB.Exec(
++		`INSERT INTO root (hash, position, block_num, block_position) VALUES ($1, $2, 0, 0)`,
++		rootAfterThreeLeaves.Hash.Hex(), 100,
++	)
++	require.NoError(t, err)
++	require.NotEqual(t, rootAfterTwoLeaves.Hash, rootAfterThreeLeaves.Hash)
++
++	tx, err = db.NewTx(context.Background(), treeDB)
++	require.NoError(t, err)
++	putLeavesInTx(t, tree, tx, 1, 2)
++	_, err = tree.PutLeaf(tx, 2, 0, testLeaf(2))
++	require.Error(t, err)
++	require.NoError(t, tx.Rollback())
++
++	_, err = treeDB.Exec(`DELETE FROM root WHERE position = 100`)
++	require.NoError(t, err)
++
++	tx, err = db.NewTx(context.Background(), treeDB)
++	require.NoError(t, err)
++	putLeavesInTx(t, tree, tx, 1, 3)
++	require.NoError(t, tx.Commit())
++
++	root, err := tree.GetLastRoot(nil)
++	require.NoError(t, err)
++	require.Equal(t, expected.Hash, root.Hash)
++}
++
++func TestAppendOnlyTree_PutLeafFailureKeepsCache(t *testing.T) {
++	treeDB := createTreeDBForTest(t)
++	tree := NewAppendOnlyTree(treeDB, "")
++
++	tx, err := db.NewTx(context.Background(), treeDB)
++	require.NoError(t, err)
++	putLeavesInTx(t, tree, tx, 0, 2)
++	require.NoError(t, tx.Commit())
++
++	cacheBefore := tree.lastLeftCache
++	indexBefore := tree.lastIndex
++
++	rootAfterThreeLeaves := referenceRoot(t, 3)
++	_, err = treeDB.Exec(
++		`INSERT INTO root (hash, position, block_num, block_position) VALUES ($1, $2, 0, 0)`,
++		rootAfterThreeLeaves.Hash.Hex(), 100,
++	)
++	require.NoError(t, err)
++
++	tx, err = db.NewTx(context.Background(), treeDB)
++	require.NoError(t, err)
++	_, err = tree.PutLeaf(tx, 2, 0, testLeaf(2))
++	require.Error(t, err)
++	require.NoError(t, tx.Rollback())
++
++	require.Equal(t, cacheBefore, tree.lastLeftCache)
++	require.Equal(t, indexBefore, tree.lastIndex)
++}
++
++func TestAppendOnlyTree_FailedCacheRebuildIsNotReused(t *testing.T) {
++	expected := referenceRoot(t, 5)
++
++	treeDB := createTreeDBForTest(t)
++	tree := NewAppendOnlyTree(treeDB, "")
++
++	tx, err := db.NewTx(context.Background(), treeDB)
++	require.NoError(t, err)
++	putLeavesInTx(t, tree, tx, 0, 3)
++	require.NoError(t, tx.Commit())
++
++	tx, err = db.NewTx(context.Background(), treeDB)
++	require.NoError(t, err)
++	putLeavesInTx(t, tree, tx, 3, 5)
++	require.NoError(t, tx.Rollback())
++
++	// make the cache rebuild fail halfway by hiding a node of the last root
++	lastRoot, err := tree.GetLastRoot(nil)
++	require.NoError(t, err)
++	lowerNode, err := tree.getRHTNode(treeDB, lastRoot.Hash)
++	require.NoError(t, err)
++	_, err = treeDB.Exec(`UPDATE rht SET hash = $1 WHERE hash = $2`, "hidden", lowerNode.Left.Hex())
++	require.NoError(t, err)
++
++	for range 2 {
++		tx, err = db.NewTx(context.Background(), treeDB)
++		require.NoError(t, err)
++		_, err = tree.PutLeaf(tx, 3, 0, testLeaf(3))
++		require.Error(t, err)
++		require.NoError(t, tx.Rollback())
++	}
++
++	_, err = treeDB.Exec(`UPDATE rht SET hash = $1 WHERE hash = $2`, lowerNode.Left.Hex(), "hidden")
++	require.NoError(t, err)
++
++	tx, err = db.NewTx(context.Background(), treeDB)
++	require.NoError(t, err)
++	putLeavesInTx(t, tree, tx, 3, 5)
++	require.NoError(t, tx.Commit())
++
++	root, err := tree.GetLastRoot(nil)
++	require.NoError(t, err)
++	require.Equal(t, expected.Hash, root.Hash)
++}

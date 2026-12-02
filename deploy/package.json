@@ -1,0 +1,19 @@
+{
+  "name": "@solgate/deploy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run test/unit",
+    "test:anvil": "vitest run test/anvil",
+    "deploy": "node src/cli.ts",
+    "foreign": "node src/foreign-cli.ts",
+    "placeholder-readback": "node src/placeholder-readback-cli.ts"
+  },
+  "dependencies": {
+    "@rome-protocol/sdk": "github:rome-protocol/rome-sdk-ts#b97676105d7c69cb5e909e011e532b790f79b0b1",
+    "@solana/web3.js": "1.98.4",
+    "viem": "2.57.4"
+  }
+}

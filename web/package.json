@@ -1,0 +1,33 @@
+{
+  "name": "@solgate/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "next build",
+    "start": "next start",
+    "test": "vitest run --passWithNoTests",
+    "probe:build": "node scripts/build-probe.mjs",
+    "test:browser": "playwright test -c browser/playwright.config.ts"
+  },
+  "dependencies": {
+    "@noble/curves": "1.9.7",
+    "@rome-protocol/sdk": "github:rome-protocol/rome-sdk-ts#45193d8410e9e69af69f1f11859cdae5c1e4d61c",
+    "@solana/spl-token": "0.4.15",
+    "@solana/web3.js": "1.98.4",
+    "@wallet-standard/app": "1.1.1",
+    "next": "15.5.28",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "viem": "2.49.2"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "jsdom": "26.1.0"
+  }
+}

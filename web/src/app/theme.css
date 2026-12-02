@@ -1,0 +1,335 @@
+/* The Rome app look for Solgate, behind the "theme" switch (GET /v1/switches, backend/src/theme.ts). Loaded after globals.css; the new screens' own sheet
+   (newscreens/screens.css) is loaded with the new screens, so every rule here is written to win over it by specificity, not by order.
+   Every rule that changes the look sits under :root[data-rome-theme], an attribute that exists only while the switch is on for this visitor and the Theme
+   provider has put the choice on <html> (app/Theme.tsx, app/themeModel.ts). With the switch off none of them match, so the page is as it was.
+
+   ONE SYSTEM, TWO PALETTES. DARK is "Aurora": a deep violet field with three coloured
+   lights, glass cards with a lit edge, a gradient primary button. LIGHT is "Cream": the creamy palette of Rome Via and the Rome Bridge page (a cream page,
+   white cards, an imperial purple primary button). Both are built from the same rules; a palette only sets the tokens below.
+   The test that guards them is readability (app/themePalette.test.ts): every text and background pair at WCAG AA, 4.5:1 for text, 3:1 for large text
+   and for the edge of a control told apart by its edge alone. Every colour a test reads is a plain #RRGGBB (a glass surface is written as the solid it
+   composites to); rgba is only for hairlines, shadows, tints and the glass itself. */
+
+/* What both palettes share: the radii, the token letter marks (white letters, 4.5:1 or better in both), the page ground, the faces, and the bridge from the page's own
+   names (globals.css: --fg1, --bg-page, --purple ...) to the palette's, so every rule of the page that reads a name picks up the palette without being written again. */
+:root[data-rome-theme] {
+  --rad-card: 22px; /* cards, dialogs, menus */
+  --rad-ctl: 12px;  /* inputs, rows, boxes inside a card; buttons and chips are pills (999px) */
+  --mark-0: #5E0A60;
+  --mark-1: #4C084E;
+  --mark-2: #7E3B80;
+  --mark-3: #1F6C9C;
+  --mark-4: #1F7A3F;
+  --mark-5: #726774;
+  background: var(--ground);
+  /* The serif has one weight (Untitled Serif Regular, the cut the new screens already load): titles are 400, never bold. Sans and mono are the page's own. */
+  --serif: var(--font-serif), Literata, Georgia, serif;
+  /* the page's names, read from the palette */
+  --bg-page: var(--panel-2); --bg-surface: var(--panel);
+  --fg1: var(--ink); --fg2: var(--muted); --fg3: var(--faint);
+  --border-subtle: var(--line-2); --border-default: var(--line); --border-strong: var(--btn2-edge);
+  --purple: var(--bridge); --purple-hover: var(--bridge-2);
+  --cream: var(--on-btn); --paper: var(--hover); --dark: var(--mark-1);
+  --stone-100: var(--panel-3); --stone-200: var(--faint); --stone-400: var(--muted);
+  --good: var(--up-text); --bad: var(--down);
+}
+
+/* LIGHT = "Cream": a cream page (#F0EEE9) with no coloured field, white cards with a warm hairline, a paper well (#F7F4EF) for inputs
+   and rows, plum-black ink (#200F24), imperial purple (#5E0A60) for links and the primary, a light plum wash with a plum edge for the chosen state. Dark stays Aurora. */
+:root[data-rome-theme="light"] {
+  color-scheme: light;
+  --ground: #F0EEE9;        /* the page (and the phone browser bar): Rome cream */
+  --panel: #FFFFFF;         /* opaque surfaces: menus and dialogs */
+  --panel-2: #F7F4EF;       /* wells inside a card: inputs, rows, boxes (Rome paper) */
+  --panel-3: #ECE9E5;       /* a pressed or raised control */
+  --line: #D8D1C3;              /* borders */
+  --line-2: #E9E4DB;            /* hairlines in lists */
+  --ink: #200F24;
+  --muted: #554D41;
+  --faint: #6A6253;         /* small labels and placeholders: 4.5:1 or better on every surface */
+  --bridge: #5E0A60;        /* links, ticks, arrows */
+  --bridge-2: #4A0849;      /* a hovered link */
+  --btn: #5E0A60;           /* the flat button */
+  --btn-hover: #4A0849;
+  --btn-edge: #4A0849;
+  --btn-angle: 180deg;
+  --btn-1: #7B367D; --btn-2: #5E0A60; --btn-3: #4A0849;        /* the one loud primary: imperial purple, top-lit */
+  --btn-h1: #66296A; --btn-h2: #4A0849; --btn-h3: #3B0740;     /* its hover: deeper, as on Via and the Bridge */
+  --on-btn: #FFFFFF;
+  --btn2-bg: #FFFFFF;       /* the one secondary button */
+  --btn2-edge: #8A8170;     /* the edge of every input, chip and secondary button: 3:1 where the edge alone marks it (white on white) */
+  --btn2-hover: #F4F0EA;
+  --chip-bg: #FFFFFF;       /* the one chip */
+  --sel-bg: #F1E6EF;        /* the chosen tab, chip or segment: a light plum wash with a plum edge (the guide's Cream) */
+  --sel-ink: #4A0750;
+  --sel-line: #8E4F91;
+  --sel-soft: #F2EBF2;      /* a chosen row in a list, a hint: the faint purple wash of Via */
+  --hover: #F0EBE3;         /* a hovered row or link */
+  --ring: #5E0A60;          /* the hover edge and the 2 px focus ring */
+  --tip-bg: #FFFFFF;
+  --tip-line: #B8AE9C;
+  --top-bg: rgba(251,248,244,.82);
+  --overlay: rgba(20,2,24,.45);
+  --shadow-lg: 0 24px 48px -12px rgba(20,2,24,.18);
+  /* the field behind the page: a frost, a lavender and a paper light, faint, and the three solid colours they reach at their strongest (the test reads these) */
+  --field: none;
+  --field-dots: none;
+  --field-1: #F0EEE9; --field-2: #F0EEE9; --field-3: #F0EEE9;
+  /* the card: near-white with a warm hairline and a soft shadow; --card-solid is what it falls back to without blur */
+  --card-bg: rgba(255,255,255,.88); --card-solid: #FFFFFF;
+  --card-edge: linear-gradient(rgba(20,2,24,.14), rgba(20,2,24,.14));
+  --card-shadow: 0 1px 2px rgba(20,2,24,.05), 0 18px 40px -22px rgba(20,2,24,.18);
+  --card-blur: blur(12px) saturate(120%); --card-blur-sm: blur(8px);
+  --btn-shadow: 0 12px 28px -10px rgba(94,10,96,.45), inset 0 1px 0 rgba(255,255,255,.3), inset 0 -8px 14px -8px rgba(30,0,40,.4);
+  /* status and lane colours: 4.5:1 or better on white, the page, the inset surfaces and every light of the field (also under their own tints) */
+  --up: #156038; --up-text: #135931; --up-dim: rgba(21,96,56,.10); --up-line: rgba(21,96,56,.35);
+  --down: #8E2424; --down-dim: rgba(142,36,36,.09);
+  --warn: #8B4007;
+  --evm: #185277; --evm-dim: rgba(24,82,119,.09); --evm-line: rgba(24,82,119,.3);
+  --sol: #7A2B7E; --sol-dim: rgba(122,43,126,.09); --sol-line: rgba(122,43,126,.3);
+  /* the one gradient title per page: three stops, each 3:1 or better over the page and the field */
+  --title-1: #3D0A5E; --title-2: #5E0A60; --title-3: #5E0A60;
+}
+
+/* DARK = "Aurora": a deep violet field with three lights, glass cards, a gradient primary. */
+:root[data-rome-theme="dark"] {
+  color-scheme: dark;
+  --ground: #0A0421;
+  --panel: #1B0C40;         /* menus and dialogs (opaque); cards are glass */
+  --panel-2: #120838;       /* dark wells inside the glass: inputs, rows, boxes */
+  --panel-3: #241656;       /* a pressed or raised control */
+  --line: rgba(255,255,255,.15);
+  --line-2: rgba(255,255,255,.08);
+  --ink: #FFFFFF;
+  --muted: #CFC5EC;
+  --faint: #B9AEE0;         /* small labels and placeholders: 4.5:1 or better under the brightest light */
+  --bridge: #F3BFFF;        /* Light Pink pushed to lilac: links, ticks */
+  --bridge-2: #C7A9FF;
+  --btn: #7A35D8;           /* the flat button */
+  --btn-hover: #8A45E6;
+  --btn-edge: rgba(255,255,255,.4);
+  --btn-angle: 135deg;
+  --btn-1: #A62BC9; --btn-2: #7430DC; --btn-3: #4752D8;        /* the one loud primary: violet to blue gradient */
+  --btn-h1: #B02ED2; --btn-h2: #7C36E6; --btn-h3: #4F5AE4;     /* its hover: lighter, and still 4.5:1 with white */
+  --on-btn: #FFFFFF;
+  --btn2-bg: #261A58;       /* the one secondary button (glass, as the solid it composites to) */
+  --btn2-edge: #7C6CB0;     /* its edge: 3:1 on the dialog and the wells */
+  --btn2-hover: #33256B;
+  --chip-bg: #261A58;
+  --sel-bg: #F1D6FF;        /* the chosen state is a lit lilac pill */
+  --sel-ink: #26093F;
+  --sel-line: #F1D6FF;
+  --sel-soft: #3A2370;
+  --hover: #1F1250;
+  --ring: #F3BFFF;
+  --tip-bg: #2A1660;
+  --tip-line: rgba(255,255,255,.25);
+  --top-bg: rgba(12,5,36,.58);
+  --overlay: rgba(6,2,22,.72);
+  --shadow-lg: 0 30px 80px -20px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.1);
+  /* the field: a violet, a blue and a magenta light and a faint dot grid; --field-1 is the violet at its strongest under a glass card */
+  --field: radial-gradient(60% 55% at 12% -5%, rgba(124,58,237,.45), transparent 70%), radial-gradient(48% 45% at 96% 8%, rgba(56,160,230,.26), transparent 70%), radial-gradient(70% 55% at 50% 108%, rgba(214,60,240,.34), transparent 70%);
+  --field-dots: radial-gradient(circle, rgba(255,255,255,.075) 1px, transparent 1.4px);
+  --field-1: #50338A; --field-2: #2D4265; --field-3: #612E76;
+  --card-bg: linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.035) 60%); --card-solid: #1B0C40;
+  --card-edge: linear-gradient(145deg, rgba(255,255,255,.5), rgba(255,255,255,.05) 38%, rgba(232,150,255,.45));
+  --card-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 30px 70px -30px rgba(0,0,0,.75), 0 0 60px -30px rgba(160,90,255,.5);
+  --card-blur: blur(22px) saturate(150%); --card-blur-sm: blur(12px);
+  --btn-shadow: 0 10px 34px -8px rgba(176,70,255,.85), inset 0 1px 0 rgba(255,255,255,.45), inset 0 -10px 18px -10px rgba(60,10,140,.6);
+  /* status and lane colours: 4.5:1 or better on every dark surface and every light of the field (also under their own tints) */
+  --up: #3DE0A8; --up-text: #6EF0BE; --up-dim: rgba(61,224,168,.14); --up-line: rgba(61,224,168,.4);
+  --down: #FFB0BF; --down-dim: rgba(255,123,149,.14);
+  --warn: #FFC15E;
+  --evm: #89D0FF; --evm-dim: rgba(108,196,255,.14); --evm-line: rgba(108,196,255,.4);
+  --sol: #EEB2FF; --sol-dim: rgba(229,139,255,.14); --sol-line: rgba(229,139,255,.4);
+  --title-1: #FFFFFF; --title-2: #F3BFFF; --title-3: #A9D8FF;
+}
+
+/* ───────── the new screens (.sg) read their own constants; here they read the palette ───────── */
+:root[data-rome-theme] .sg {
+  --rome-purple: var(--bridge); --rome-purple-hover: var(--bridge-2);
+  --rome-dark-purple: var(--mark-1);   /* the dark circles (token marks, wallet marks): white letters on them */
+  --rome-pink: var(--sel-soft); --rome-blue: var(--panel-3); --rome-lavender: var(--panel-3); --rome-stone-100: var(--panel-3);
+  --fg-inverse: var(--on-btn);
+  --border-strong: var(--btn2-edge);
+  --status-good: var(--up-text); --status-warn: var(--warn);
+  --shadow-md: var(--shadow-lg);
+  --bg-surface: var(--panel-2);        /* what sits inside a card is the one inset surface; menus and dialogs are the opaque panel (below) */
+  background: transparent; color: var(--ink);
+}
+
+/* ───────── what both looks change ───────── */
+:root[data-rome-theme] body { background: transparent; color: var(--ink); }
+:root[data-rome-theme] h1, :root[data-rome-theme] h2, :root[data-rome-theme] h3 { font-family: var(--serif); font-weight: 400; letter-spacing: -.01em; }
+
+/* Focus ring: 2 px, 2 px off (Rome Purple on light, Light Pink on dark). */
+:root[data-rome-theme] button:focus-visible, :root[data-rome-theme] a:focus-visible, :root[data-rome-theme] .sg :focus-visible, :root[data-rome-theme] summary:focus-visible, :root[data-rome-theme] .sg-pill:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+/* The fields that show their focus on the box around them (the amount, the search and the paste box) keep no ring of their own, as in screens.css */
+:root[data-rome-theme] .sg .sg-amount:focus-visible, :root[data-rome-theme] .sg .sg-search input:focus-visible, :root[data-rome-theme] .sg .sg-mint input:focus-visible, :root[data-rome-theme] .sg .sg-dialog:focus-visible { outline: 0; }
+
+/* The field: three lights and a faint dot grid on one fixed layer (no blur, no layout change). */
+:root[data-rome-theme] body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background-image: var(--field-dots), var(--field); background-size: 24px 24px, auto, auto, auto; }
+
+/* The top bar: glass over the field, above the page (the Theme choice's popover hangs from it). */
+
+:root[data-rome-theme] .sg-nav { position: relative; z-index: 20; background: var(--top-bg); border-bottom-color: var(--line); backdrop-filter: var(--card-blur-sm); -webkit-backdrop-filter: var(--card-blur-sm); }
+:root[data-rome-theme] .sg a.sg-brand { color: var(--ink); }
+/* the logomark file is purple: shown as it is on Cream, white on Aurora */
+:root[data-rome-theme="dark"] .sg-brand img { filter: brightness(0) invert(1); }
+
+/* One card: glass (dark) and frosted white (light) with a lit edge and one radius. The edge is a 1 px gradient ring on ::before, which takes no clicks.
+   A sticky pane (Add a token, from 1024 px) is already positioned; below that it is made so for its ring. */
+:root[data-rome-theme] .sg-card, :root[data-rome-theme] .sg-flight, :root[data-rome-theme] .sg-empty-card {
+  background: var(--card-bg); border-color: transparent; border-radius: var(--rad-card); box-shadow: var(--card-shadow); backdrop-filter: var(--card-blur); -webkit-backdrop-filter: var(--card-blur); }
+:root[data-rome-theme] .sg-card:not(.sg-pane), :root[data-rome-theme] .sg-flight, :root[data-rome-theme] .sg-empty-card { position: relative; }
+:root[data-rome-theme] .sg-card::before, :root[data-rome-theme] .sg-flight::before, :root[data-rome-theme] .sg-empty-card::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; background: var(--card-edge);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+/* An empty list inside the page card is its content, not a card of its own: no glass, ring, shadow or blur (this is as specific as the card rule above and comes after it, and is more specific than screens.css's own). */
+:root[data-rome-theme] .sg-card > .sg-empty-card { background: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; border-radius: 0; padding: 8px 4px; }
+:root[data-rome-theme] .sg-card > .sg-empty-card::before { content: none; display: none; }
+/* a card that holds a menu rises above the cards after it (each blurred card is its own stacking layer). (A dialog is drawn into document.body by Dialog.tsx, so no card has to give up its blur for one.) */
+:root[data-rome-theme] .sg-card:has(.sg-menu) { z-index: 5; }
+
+/* Menus, dialogs and popovers: the opaque panel */
+:root[data-rome-theme] .sg-menu, :root[data-rome-theme] .sg-dialog { background: var(--panel); border-color: var(--line); box-shadow: var(--shadow-lg); }
+:root[data-rome-theme] .sg-dialog { border-radius: var(--rad-card); }
+:root[data-rome-theme] .sg-menu { border-radius: var(--rad-ctl); }
+:root[data-rome-theme] .sg-veil { background: var(--overlay); }
+:root[data-rome-theme] .sg-menu-head { border-bottom-color: var(--line-2); }
+
+/* Page and section titles are the serif at one weight. One gradient title per page: the page title only. What sits inside a title keeps its own colour. */
+:root[data-rome-theme] .sg h1.sg-title { background: linear-gradient(95deg, var(--title-1), var(--title-2) 55%, var(--title-3)); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; width: fit-content; max-width: 100%; }
+:root[data-rome-theme] .sg-eyebrow, :root[data-rome-theme] .sg-mono-label { color: var(--muted); }
+:root[data-rome-theme] .sg-eyebrow b { color: var(--bridge); }
+
+/* One input, chip and secondary button: the chip surface, the 3:1 edge, the ring edge on hover and focus. Wells inside a card are the inset surface. */
+:root[data-rome-theme] .sg-icon-btn, :root[data-rome-theme] .sg-chip, :root[data-rome-theme] .sg-tchip, :root[data-rome-theme] .sg-pill, :root[data-rome-theme] .sg-flip button, :root[data-rome-theme] .sg-close, :root[data-rome-theme] .sg-tile, :root[data-rome-theme] .sg-ghost, :root[data-rome-theme] .sg-payopt, :root[data-rome-theme] .sg-pct, :root[data-rome-theme] .sg a.sg-pilla, :root[data-rome-theme] .sg-chooser .wallet, :root[data-rome-theme] .wallet { background: var(--chip-bg); border: 1px solid var(--btn2-edge); color: var(--ink); }
+:root[data-rome-theme] .sg-pct { color: var(--muted); }
+:root[data-rome-theme] .sg-search, :root[data-rome-theme] .sg-mint { background: var(--panel-2); border: 1px solid var(--btn2-edge); }
+:root[data-rome-theme] .sg-ns input { background: var(--panel-2); border: 1px solid var(--btn2-edge); }
+:root[data-rome-theme] .sg-icon-btn:hover, :root[data-rome-theme] .sg-tchip:hover, :root[data-rome-theme] .sg-chip:hover, :root[data-rome-theme] .sg-chip[aria-expanded="true"], :root[data-rome-theme] .sg-pill:hover, :root[data-rome-theme] .sg-flip button:hover, :root[data-rome-theme] .sg-close:hover, :root[data-rome-theme] .sg-tile:hover, :root[data-rome-theme] .sg-ghost:hover:not(:disabled), :root[data-rome-theme] .sg-payopt:hover, :root[data-rome-theme] .sg-pct:hover, :root[data-rome-theme] .sg a.sg-pilla:hover, :root[data-rome-theme] .sg-chooser .wallet:hover, :root[data-rome-theme] .wallet:hover, :root[data-rome-theme] .sg-search:focus-within, :root[data-rome-theme] .sg-search.on, :root[data-rome-theme] .sg-mint:focus-within, :root[data-rome-theme] .sg-mint.on, :root[data-rome-theme] .sg-ns input:focus { border-color: var(--ring); }
+:root[data-rome-theme] .sg-ghost:hover:not(:disabled), :root[data-rome-theme] .sg-pct:hover { background: var(--btn2-hover); }
+:root[data-rome-theme] .sg-pct.max { color: var(--bridge); border-color: var(--ring); }
+:root[data-rome-theme] .sg-search.on, :root[data-rome-theme] .sg-search:focus-within { background: var(--panel-2); }
+:root[data-rome-theme] .sg-box:has(input:focus), :root[data-rome-theme] .sg-box:has(textarea:focus) { border-color: var(--ring); }
+:root[data-rome-theme] .sg-tile[aria-pressed="true"], :root[data-rome-theme] .sg-payopt[aria-pressed="true"] { border-color: var(--ring); background: var(--sel-soft); }
+:root[data-rome-theme] .sg-chain.more { border-color: var(--btn2-edge); }
+
+:root[data-rome-theme] .sg-net { background: var(--chip-bg); border: 1px solid var(--btn2-edge); color: var(--muted); }
+:root[data-rome-theme] .sg-net i { background: var(--up); }
+:root[data-rome-theme] .sg-tag { border-color: var(--line); background: transparent; }
+:root[data-rome-theme] .sg-tag { color: var(--muted); }
+:root[data-rome-theme] .sg-ver, :root[data-rome-theme] .sg-cm.agglayer.txt, :root[data-rome-theme] .sg-tile .dot, :root[data-rome-theme] .sg-chain .dot, :root[data-rome-theme] .sg-route .mark { color: var(--ink); }
+:root[data-rome-theme] .sg-trow .sg-ver, :root[data-rome-theme] .sg-tp-toggle .sg-ver { color: var(--bridge); }
+:root[data-rome-theme] .sg-hint { color: var(--ink); }
+:root[data-rome-theme] .sg-chain.more .dot { border-color: var(--btn2-edge); }
+/* a logo is drawn on its own white plate, as it always was, so a transparent logo reads on both palettes */
+:root[data-rome-theme] .sg-cm.agglayer.logo, :root[data-rome-theme] .sg-av.logo, :root[data-rome-theme] .sg-route .mark.logo { background: #FFFFFF; }
+
+/* The segmented pills: the container is the inset surface with the 3:1 edge, the chosen one is the one chosen state */
+
+:root[data-rome-theme] .sg-tab { color: var(--muted); }
+:root[data-rome-theme] .sg-tab:hover:not([aria-current="page"]) { background: var(--hover); color: var(--ink); }
+:root[data-rome-theme] .sg-tab[aria-current="page"] { background: var(--sel-bg); color: var(--sel-ink); box-shadow: none; }
+:root[data-rome-theme] .sg a.sg-tab[aria-current="page"]:hover { color: var(--sel-ink); }
+:root[data-rome-theme] .sg-msg .sg-mtab { color: var(--muted); }
+:root[data-rome-theme] .sg-msg .sg-mtab:hover:not([aria-selected="true"]) { background: var(--hover); color: var(--ink); }
+:root[data-rome-theme] .sg-msg .sg-mtab[aria-selected="true"] { background: var(--sel-bg); color: var(--sel-ink); box-shadow: none; }
+:root[data-rome-theme="light"] .sg-msg .sg-mtab[aria-selected="true"] { box-shadow: inset 0 0 0 1px var(--sel-line); }
+
+:root[data-rome-theme="light"] .sg-tab[aria-current="page"], :root[data-rome-theme="light"] .theme-choice button[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--sel-line); }
+
+/* Rows in a list: hovered and chosen */
+:root[data-rome-theme] .sg-trow:hover, :root[data-rome-theme] .sg-crow:hover, :root[data-rome-theme] .sg .sg-mi:hover, :root[data-rome-theme] .sg-lrow.act:hover, :root[data-rome-theme] .sg-star:hover { background: var(--hover); }
+:root[data-rome-theme] .sg-trow.picked, :root[data-rome-theme] .sg-crow[aria-selected="true"] { background: var(--sel-soft); }
+:root[data-rome-theme] .sg-crow[aria-selected="true"] { box-shadow: inset 0 0 0 1.5px var(--ring); }
+:root[data-rome-theme] .sg-chainlist, :root[data-rome-theme] .sg-found-card, :root[data-rome-theme] .sg-fcard { border-color: var(--line); }
+:root[data-rome-theme] .sg-box { border-color: var(--btn2-edge); }
+/* the state the rules above outrank: a field's error edge */
+:root[data-rome-theme] .sg-ns input[aria-invalid="true"] { border-color: var(--down); }
+:root[data-rome-theme] .sg-found-top { background: var(--panel-2); }
+
+/* One loud primary: the gradient on the big button and the header Connect button only. Every other button (a row's Claim or Bridge it) is the flat colour. */
+:root[data-rome-theme] .sg-cta { background: linear-gradient(var(--btn-angle), var(--btn-1) 0%, var(--btn-2) 55%, var(--btn-3) 100%); color: var(--on-btn); border: 0; box-shadow: var(--btn-shadow); text-shadow: 0 1px 2px rgba(30,0,60,.4); }
+:root[data-rome-theme] .sg-cta:hover:not(:disabled) { background: linear-gradient(var(--btn-angle), var(--btn-h1) 0%, var(--btn-h2) 55%, var(--btn-h3) 100%); }
+
+/* Off is neutral and inert (a plain fill, faint ink and an edge), not the loud button at half strength. */
+:root[data-rome-theme] .sg-cta:disabled { background: var(--panel-3); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); text-shadow: none; }
+:root[data-rome-theme] .sg-act { background: var(--btn); color: var(--on-btn); }
+:root[data-rome-theme] .sg-act:hover:not(:disabled) { background: var(--btn-hover); }
+:root[data-rome-theme] .sg-act.alt { background: var(--btn2-bg); color: var(--ink); border: 1px solid var(--btn2-edge); }
+:root[data-rome-theme] .sg-act.alt:hover:not(:disabled) { background: var(--btn2-hover); }
+:root[data-rome-theme] .sg-steps li.done .n { background: var(--btn); border-color: var(--btn); color: var(--on-btn); }
+:root[data-rome-theme] .sg-steps li.now .n, :root[data-rome-theme] .sg-steps li.turn .n, :root[data-rome-theme] .sg-su-run .sg-steps li.now { border-color: var(--ring); }
+:root[data-rome-theme] .sg-steps li.now .n, :root[data-rome-theme] .sg-steps li.turn .n { color: var(--bridge); background: var(--sel-soft); }
+:root[data-rome-theme] .sg-steps .n { border-color: var(--btn2-edge); }
+:root[data-rome-theme] .sg-steps li.done .n { border-color: var(--btn); }
+
+:root[data-rome-theme] .sg-su-run .sg-steps li.now { border-top-color: var(--ring); }
+
+:root[data-rome-theme] .tip-bubble { background: var(--tip-bg); border-color: var(--tip-line); color: var(--ink); box-shadow: 0 10px 28px rgba(0,0,0,.35); }
+
+/* Notes and status, off the status colours instead of fixed reds and greens. The tint is laid over the solid well, not the glass card, so the text reads the same wherever the card sits over the field. */
+:root[data-rome-theme] .sg-note, :root[data-rome-theme] .sg-ans.bad, :root[data-rome-theme] .sg-rt-line.bad {
+  background: linear-gradient(var(--down-dim), var(--down-dim)), var(--panel-2); border-color: color-mix(in srgb, var(--down) 35%, transparent); color: var(--down); }
+:root[data-rome-theme] .sg-status.act { background: var(--btn); color: var(--on-btn); }
+:root[data-rome-theme] .sg-steps li.attention .n { border-color: var(--warn); color: var(--warn); }
+
+/* the amount box and its placeholder */
+
+/* Phones: blur is the costly part, so it is lighter and the field's dot grid a little finer. The Theme button sits beside the network pill, on the logo's row. */
+@media (max-width: 720px) {
+  :root[data-rome-theme] .sg-card, :root[data-rome-theme] .sg-flight, :root[data-rome-theme] .sg-empty-card, :root[data-rome-theme] .sg-nav { backdrop-filter: var(--card-blur-sm); -webkit-backdrop-filter: var(--card-blur-sm); }
+  :root[data-rome-theme] body::before { background-size: 20px 20px, auto, auto, auto; }
+}
+@media (max-width: 1023px) { :root[data-rome-theme] .sg-card.sg-pane { position: relative; } }
+@media (max-width: 640px) {
+  :root[data-rome-theme] .sg-nav { background: var(--top-bg); }
+}
+/* No blur (reduced transparency, or a browser without backdrop-filter): solid cards and a solid header, so nothing reads through. */
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-rome-theme] .sg-card, :root[data-rome-theme] .sg-flight, :root[data-rome-theme] .sg-empty-card, :root[data-rome-theme] .sg-nav { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  :root[data-rome-theme] .sg-card, :root[data-rome-theme] .sg-flight, :root[data-rome-theme] .sg-empty-card { background: var(--card-solid); }
+  :root[data-rome-theme] .sg-nav { background: var(--ground); }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root[data-rome-theme] .sg-card, :root[data-rome-theme] .sg-flight, :root[data-rome-theme] .sg-empty-card { background: var(--card-solid); }
+  :root[data-rome-theme] .sg-nav { background: var(--ground); }
+}
+
+/* ───────── the Theme choice (the Rome app's account-menu Theme row), in the More menu and in the wallet menu ───────── */
+.theme-row { padding: 10px 6px 6px; margin-top: 6px; border-top: 1px solid var(--line-2); }
+.sg-menu .theme-row { margin-top: 4px; border-top: 1px solid var(--line-2); }
+:root[data-rome-theme] .sg-menu:has(.theme-row) { min-width: 260px; }
+.theme-eyebrow { display: block; padding-left: 2px; margin-bottom: 8px; font: 400 12px var(--sans); letter-spacing: 0; text-transform: none; color: var(--muted); }
+.theme-choice { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 3px; background: var(--panel-2); border: 1px solid var(--btn2-edge); border-radius: 999px; }
+.theme-choice button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 7px 8px; min-height: 32px; border-radius: 999px; border: none; background: transparent; color: var(--ink); font: 500 12px var(--sans); cursor: pointer; }
+.theme-choice button:hover:not([aria-pressed="true"]) { background: var(--hover); }
+.theme-choice button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.theme-choice button[aria-pressed="true"] { background: var(--sel-bg); color: var(--sel-ink); }
+
+/* The headline figure (the Arriving amount) is a big sans numeral: Untitled Sans Bold, -.03em, as large as the card lets it (38 px, 26 px on a phone) and shrinking by its length (--n, from figStyle) to fit beside
+   the mark and symbol. Past the smallest size it breaks at its decimal point, as every amount does. The boxes and the lists are in the sans too, with tabular figures, so the digits line up. */
+:root[data-rome-theme] .sg-flight-sum .amt { font-family: var(--sans); font-weight: 700; letter-spacing: -.03em; line-height: 1.1; font-size: 38px; font-size: clamp(18px, calc((100cqw - 100px) / (var(--n, 1) * 0.6)), 38px); }
+@media (max-width: 640px) {
+  :root[data-rome-theme] .sg-flight-sum .amt { font-size: 26px; font-size: clamp(18px, calc((100cqw - 100px) / (var(--n, 1) * 0.6)), 26px); }
+}
+
+/* Phone layout: Max on the From label row takes the theme's link colour. */
+:root[data-rome-theme] .sg-max { color: var(--bridge); border-color: var(--bridge); }
+:root[data-rome-theme] .sg-max:hover { background: var(--btn2-hover); }
+
+/* The Rome chain mark (a white tile) is ringed in the lilac in the dark theme, on every screen, so it stays clear of the card; the Tokens page stack rings it with its border instead. */
+:root[data-rome-theme="dark"] .sg-cm.rome { box-shadow: 0 0 0 1.5px var(--bridge); }
+:root[data-rome-theme="dark"] .sg-tp-stack .sg-cm.rome { box-shadow: none; border-color: var(--bridge); }
+
+/* Motion and arrival (screens.css): the chosen tab's sliding pill, Notify me and the toast in the palette. */
+:root[data-rome-theme] .sg-tabs.has-pill .sg-tab[aria-current="page"], :root[data-rome-theme="light"] .sg-tabs.has-pill .sg-tab[aria-current="page"] { background: transparent; box-shadow: none; }
+:root[data-rome-theme] .sg-pill-bg { background: var(--sel-bg); }
+:root[data-rome-theme="light"] .sg-pill-bg { box-shadow: inset 0 0 0 1px var(--sel-line); }
+:root[data-rome-theme] .sg-notify { border-color: var(--btn2-edge); color: var(--ink); }
+:root[data-rome-theme] .sg-notify.on { border-color: transparent; background: var(--sel-soft); }
+:root[data-rome-theme] .sg-toast { background: var(--panel); border-color: var(--line); color: var(--ink); }
+:root[data-rome-theme="dark"] .sg-toast img { filter: brightness(0) invert(1); }

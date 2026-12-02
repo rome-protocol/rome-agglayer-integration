@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solgate sign-only probe</title>
+<style>
+  :root { --bg: #fff; --fg: #1a1a1a; --muted: #5c5c5c; --line: #d6d6d6; --bad: #b00020; --card: #f6f6f6; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #121212; --fg: #ececec; --muted: #a0a0a0; --line: #333; --bad: #ff6b6b; --card: #1d1d1d; } }
+  body { background: var(--bg); color: var(--fg); font: 15px/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 760px; padding: 16px; }
+  h1 { font-size: 20px; } h2 { font-size: 16px; margin-top: 28px; }
+  label { display: block; margin: 10px 0 2px; color: var(--muted); }
+  input, select { width: 100%; box-sizing: border-box; padding: 8px; font: inherit; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; }
+  button { padding: 8px 14px; margin: 6px 6px 0 0; font: inherit; cursor: pointer; }
+  button[disabled] { opacity: .5; cursor: not-allowed; }
+  pre { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 10px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+  .bad { color: var(--bad); } .note { color: var(--muted); }
+</style>
+</head>
+<body>
+<h1>Solgate sign-only probe</h1>
+<p class="note">Builds Solgate's one-signature Solana send for a Rome chain with a tiny amount, asks your wallet to sign it, and saves what the wallet returned. It never sends: the transaction carries an EVM nonce Rome refuses, and this page has no send path.</p>
+
+<h2>1. Connect a wallet</h2>
+<div id="wallets"></div>
+<p id="connected" class="note">Not connected.</p>
+
+<h2>2. The transaction</h2>
+<label for="rome">Rome chain</label><select id="rome"></select>
+<label for="token">Token</label><select id="token"></select>
+<label for="dest">Destination chain</label><select id="dest"></select>
+<label for="recipient">Recipient address on the destination chain (any valid address; nothing is sent)</label><input id="recipient" autocomplete="off" spellcheck="false" placeholder="0x...">
+<label for="amount">Amount in base units (a harmless 1 by default)</label><input id="amount" value="1" inputmode="numeric">
+<label for="emulate">Funded Rome address (required, 0x..., given to you: it holds the token and the grants, and the call must succeed as it)</label><input id="emulate" autocomplete="off" spellcheck="false" placeholder="0x...">
+<details><summary>The quote is closed? Give the call by hand</summary>
+<p class="note">The send step of a quote, as the API would give it. Leave these empty to use the quote.</p>
+<label for="callTo">Call to (0x...)</label><input id="callTo" autocomplete="off" spellcheck="false">
+<label for="callData">Call data (0x...)</label><input id="callData" autocomplete="off" spellcheck="false">
+<label for="callValue">Call value (wei, 0 by default)</label><input id="callValue" inputmode="numeric">
+<label for="feeLamports">Flat fee, lamports (empty: none; Rubicon day 1 has none)</label><input id="feeLamports" inputmode="numeric">
+<label for="feeRecipient">Flat fee recipient (a Solana address)</label><input id="feeRecipient" autocomplete="off" spellcheck="false">
+</details>
+<button id="build" disabled>Build the transaction</button>
+<pre id="buildStatus">Loading the chains and tokens...</pre>
+
+<h2>3. Sign (signTransaction only)</h2>
+<button id="sign" disabled>Ask the wallet to sign</button>
+<pre id="signStatus">Not asked yet.</pre>
+<div id="downloads"></div>
+<pre id="b64" class="note"></pre>
+<script src="/probe.js"></script>
+</body>
+</html>

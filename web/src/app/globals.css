@@ -1,0 +1,38 @@
+/* The page's base: colours, radii and type roles as custom properties, the resets, and the wallet chooser. Everything else is the screens' own sheet (newscreens/screens.css), in Rome's brand fonts. */
+:root {
+  --purple: #5e0a60; --purple-hover: #4a0849; --dark: #140218;
+  --cream: #fbf8f4; --paper: #f4f0ea; --stone-100: #d8d1c3; --stone-200: #b8ae9c; --stone-400: #6e6657; --ink: #1a1814;
+  --fg1: var(--ink); --fg2: var(--stone-400); --fg3: var(--stone-200);
+  --bg-page: var(--cream); --bg-surface: #fff;
+  --border-subtle: rgb(20 2 24 / 0.08); --border-default: rgb(20 2 24 / 0.16);
+  --good: #1f6b46; --bad: #8a2740; --warn: #8a5a12;
+  --font-sans: system-ui; --font-serif: Georgia;
+  --sans: var(--font-sans), "DM Sans", system-ui, sans-serif;
+  --serif: var(--font-serif), Literata, Georgia, serif;
+  --mono: var(--font-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ls-eyebrow: 0.14em; --r-md: 12px; --r-lg: 20px; --r-pill: 999px; --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+html { background: var(--bg-page); }
+body { background: var(--bg-page); color: var(--fg1); font: 400 15px/1.55 var(--sans); -webkit-font-smoothing: antialiased; }
+h1, h2, h3 { font-family: var(--serif); font-weight: 500; margin: 0; line-height: 1.15; }
+h3 { font-size: 18px; margin-bottom: 0.5rem; }
+p { margin: 0; }
+button { font-family: inherit; }
+.muted { color: var(--fg2); }
+.mono { font-family: var(--mono); font-size: 13px; }
+.error { color: var(--bad); }
+
+/* The wallet chooser (wallet/WalletChooser.tsx): the new screens restyle it under .sg-chooser (newscreens/screens.css). */
+.who { display: flex; justify-content: space-between; gap: 1rem; align-items: center; }
+.chooser { display: grid; gap: 1rem; }
+.chooser ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.wallet { display: flex; align-items: center; gap: 0.75rem; width: 100%; font: inherit; text-align: left; background: var(--bg-surface); color: var(--fg1); border: 1px solid var(--border-subtle); border-radius: var(--r-md); padding: 0.625rem 0.75rem; cursor: pointer; min-height: 2.75rem; }
+.wallet:hover { border-color: var(--purple); }
+.wallet img { border-radius: 50%; }
+.dot { width: 24px; height: 24px; border-radius: 50%; background: var(--purple); display: inline-block; }
+.wallet:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; }
+
+/* The two parts of a long amount (the whole number, and the point with its decimals): whole pieces of a line, so the amount wraps only at its point. */
+.sg-whole, .sg-dec { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }

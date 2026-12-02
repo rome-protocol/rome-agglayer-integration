@@ -1,0 +1,39 @@
+[profile.default]
+src = "src"
+test = "test"
+libs = ["lib"]
+# Rome's EVM target is Shanghai (PUSH0 and CREATE2 are used; MCOPY also exists on Rome).
+evm_version = "shanghai"
+solc_version = "0.8.28"
+# The optimizer is ON (200 runs), as in the wrapper factory. Without it (Forge 1.x defaults to off) the factory, adapter and book
+# carry about 40 to 45 percent more EVM steps than they need; Rome charges per step (about 72 to 91 compute units). via-IR is on as
+# well, as in the wrapper factory: on the factory's `metadata` it runs 3,816 steps against 4,744 with the legacy code generator.
+optimizer = true
+optimizer_runs = 200
+via_ir = true
+# The no-AGPL-import test reads our own sources and tests. The compiled-bridge test reads the
+# published, unchanged compiled artifacts of the pinned agglayer-contracts submodule (it imports none of
+# its source).
+fs_permissions = [
+    { access = "read", path = "./src" },
+    { access = "read", path = "./test" },
+    { access = "read", path = "./lib/agglayer-contracts/compiled-contracts" },
+    # The tests deploy OpenZeppelin's TimelockController from its pinned compiled artifact; no source of it is copied.
+    { access = "read", path = "./lib/openzeppelin-timelock-5.1.0" },
+]
+
+# The step-count suite (test-steps/): Forge's trace recorder keeps every step's stack and memory, so it needs a big memory limit.
+# Run it with FOUNDRY_PROFILE=steps forge test.
+[profile.steps]
+test = "test-steps"
+memory_limit = 4294967296
+verbosity = 3
+gas_limit = 100000000000
+
+# RomeGasPlaceholder as it was built for the RGP on Ethereum mainnet: optimizer and via-IR off. Its runtime is contracts/pinned/RomeGasPlaceholder.runtime.hex.
+# Build it with `FOUNDRY_PROFILE=rgp forge build --contracts src/RomeGasPlaceholder.sol`.
+[profile.rgp]
+optimizer = false
+via_ir = false
+out = "out-rgp"
+cache_path = "cache-rgp"

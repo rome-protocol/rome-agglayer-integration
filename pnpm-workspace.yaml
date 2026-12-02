@@ -1,0 +1,23 @@
+packages:
+  - web
+  - backend
+  - deploy
+allowBuilds:
+  esbuild: true
+  # The git-hosted rome-sdk-ts pins build on install (their `prepare` script compiles dist/): the web app's v0.4.0 commit and the backend's and deploy's v0.4.0 tag.
+  "@rome-protocol/sdk@https://codeload.github.com/rome-protocol/rome-sdk-ts/tar.gz/45193d8410e9e69af69f1f11859cdae5c1e4d61c": true
+  "@rome-protocol/sdk@https://codeload.github.com/rome-protocol/rome-sdk-ts/tar.gz/b97676105d7c69cb5e909e011e532b790f79b0b1": true
+  # Optional native add-ons of @solana/web3.js; the pure JavaScript fallbacks are enough here.
+  bigint-buffer: false
+  bufferutil: false
+  utf-8-validate: false
+overrides:
+  # viem 2.49.2 (the web app pins it, and the pinned rome-sdk-ts takes it) pins ws 8.18.3, which has GHSA-96hv-2xvq-fx4p (fixed in 8.21.0); viem 2.57.4 already takes 8.21.0.
+  "viem@2.49.2>ws": 8.21.0
+auditConfig:
+  ignoreGhsas:
+    # bigint-buffer has no patched version; its native add-on is off in allowBuilds above, so the pure JavaScript path runs and the overflow in the native toBigIntLE is not reachable.
+    - GHSA-3gc7-fjrx-p6mg
+    # next 15.5.28 pins postcss 8.4.31; both are build-time advisories on CSS source maps (a stylesheet an attacker controls), and Solgate builds only its own CSS.
+    - GHSA-6g55-p6wh-862q
+    - GHSA-r28c-9q8g-f849

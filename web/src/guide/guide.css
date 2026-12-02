@@ -1,0 +1,94 @@
+/* "How it works" (route /how-it-works). Everything sits under .sgg, inside the new screens' .sg root, so it takes the Rome look (Aurora and Cream) from the same tokens as the app: --fg1, --fg2,
+   --bg-surface (the inset surface), --border-*, --chip-bg, --btn2-edge, --sel-*. A token the theme does not define falls back to the screens' own value. No colour is written here. */
+
+.sgg-main { flex: 1; width: 100%; max-width: 1040px; margin: 0 auto; box-sizing: border-box; padding: 48px 24px 64px; display: flex; flex-direction: column; gap: 24px; }
+
+/* the top of the page */
+.sgg-hero { padding: 0 4px 4px; gap: 10px; }
+.sgg-hero h1.sg-title { font-size: clamp(26px, 5.2vw, 38px); line-height: 1.1; }
+.sgg-hero .sg-lede { margin: 0; max-width: 640px; font-size: 18px; line-height: 1.5; color: var(--fg2); }
+.sgg-jump { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.sg .sgg-jump a { display: inline-flex; align-items: center; gap: 9px; padding: 8px 16px 8px 8px; border-radius: var(--r-pill); border: 1px solid var(--btn2-edge, var(--border-default)); background: var(--chip-bg, var(--bg-surface)); color: var(--fg1); font-size: 13px; text-decoration: none; }
+.sg .sgg-jump a:hover { border-color: var(--ring, var(--rome-purple)); }
+.sgg-jump span, .sgg-num { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px; border-radius: 50%; background: var(--sel-bg, var(--rome-purple)); color: var(--sel-ink, var(--fg-inverse)); font: 500 12px var(--sans); font-variant-numeric: tabular-nums; }
+
+/* a section is one glass card */
+.sg-card.sgg-sec { max-width: none; padding: 28px; gap: 26px; }
+.sgg-head { display: flex; align-items: flex-start; gap: 14px; }
+.sgg-num { width: 34px; height: 34px; font-size: 13px; margin-top: 2px; }
+.sgg-head h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 26px; line-height: 1.2; letter-spacing: -0.01em; color: var(--fg1); overflow-wrap: anywhere; }
+.sgg-lede { margin: 4px 0 0; font-size: 15px; color: var(--fg2); }
+.sgg-head, .sgg-text, .sgg-fig, .sgg-row { min-width: 0; }
+.sgg-sec { scroll-margin-top: 16px; }
+
+/* the words, and the screen they are about beside them */
+.sgg-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 30px; }
+.sgg-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 400px); gap: 32px; align-items: start; }
+.sgg-row.solo { grid-template-columns: minmax(0, 1fr); }
+.sg .sgg-text h3 { margin: 0 0 8px; display: flex; align-items: center; gap: 10px; font-family: var(--serif); font-weight: 400; font-size: 18px; line-height: 1.25; letter-spacing: -0.01em; color: var(--fg1); }
+.sgg-text p { margin: 0 0 8px; font-size: 15px; line-height: 1.55; color: var(--fg2); }
+.sgg-text p:last-child { margin-bottom: 0; }
+.sgg-step { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--btn2-edge, var(--border-default)); color: var(--fg1); font: 500 12px var(--sans); font-variant-numeric: tabular-nums; }
+.sgg-fig { margin: 0; }
+.sgg-fig img { display: block; width: 100%; max-width: 400px; height: auto; margin: 0 auto; border-radius: var(--r-lg); border: 1px solid var(--border-default); background: var(--bg-surface); }
+.sgg-fig figcaption { margin-top: 8px; text-align: center; font-family: var(--sans); font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--fg2); }
+
+/* the three phone screens of the last section, side by side */
+.sgg-trio { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.sgg-tile { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.sg .sgg-tile h3 { margin: 0 0 4px; font-family: var(--serif); font-weight: 400; font-size: 18px; line-height: 1.25; letter-spacing: -0.01em; color: var(--fg1); }
+.sgg-tile p { margin: 0 0 8px; font-size: 15px; line-height: 1.55; color: var(--fg2); }
+.sgg-tile .sgg-fig { margin-top: auto; }
+
+/* the cost */
+.sgg-cost { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--rad-ctl, var(--r-md)); padding: 14px 18px 16px; }
+.sgg-cost table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.sgg-cost caption { text-align: left; padding: 0 0 8px; font-family: var(--sans); font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--fg2); }
+.sgg-cost th, .sgg-cost td { padding: 10px 8px; text-align: left; border-top: 1px solid var(--border-subtle); color: var(--fg1); font-weight: 400; vertical-align: top; }
+.sgg-cost thead th { border-top: 0; padding-top: 2px; font-family: var(--sans); font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--fg2); }
+.sgg-cost tbody th { color: var(--fg2); width: 28%; }
+.sgg-cost td { font-family: var(--sans); font-variant-numeric: tabular-nums; }
+.sgg-cost .sgg-total th, .sgg-cost .sgg-total td { color: var(--fg1); font-weight: 500; }
+.sgg-note { margin: 12px 0 0; font-size: 13px; line-height: 1.5; color: var(--fg2); }
+
+/* underneath: the three places, then the seven facts */
+.sgg-path { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: stretch; }
+.sgg-path li { min-width: 0; }
+.sgg-stop { display: flex; flex-direction: column; gap: 3px; padding: 14px 16px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--rad-ctl, var(--r-md)); }
+.sgg-stop b { font-size: 15px; font-weight: 500; color: var(--fg1); overflow-wrap: anywhere; }
+.sgg-stop span { font-size: 13px; line-height: 1.4; color: var(--fg2); }
+.sgg-arrow { align-self: center; font-family: var(--sans); font-variant-numeric: tabular-nums; font-size: 18px; color: var(--fg2); }
+.sgg-under { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.sgg-under li { display: flex; gap: 12px; align-items: flex-start; min-width: 0; padding: 14px 16px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--rad-ctl, var(--r-md)); }
+.sgg-under b { display: block; font-size: 15px; font-weight: 500; color: var(--fg1); }
+.sgg-under p { margin: 3px 0 0; font-size: 13px; line-height: 1.5; color: var(--fg2); }
+
+/* the connected chains */
+.sgg-chains { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sgg-chains .sg-mono-label { flex: 1 0 100%; }
+.sgg-chain { display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px 5px 8px; border-radius: var(--r-pill); border: 1px solid var(--btn2-edge, var(--border-default)); background: var(--chip-bg, var(--bg-surface)); color: var(--fg1); font-size: 13px; }
+
+.sgg-sign { margin: 8px 0 0; text-align: center; font-family: var(--sans); font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--fg2); }
+
+/* Tablet and phone: one column, the screen under its words, no sideways scroll */
+@media (max-width: 860px) {
+  .sgg-row { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .sgg-under { grid-template-columns: minmax(0, 1fr); }
+  .sgg-trio { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .sgg-tile .sgg-fig { margin-top: 8px; }
+}
+@media (max-width: 640px) {
+  .sgg-main { padding: 20px 16px 32px; gap: 16px; }
+  .sg-card.sgg-sec { padding: 18px 16px; gap: 20px; }
+  .sgg-head { gap: 10px; }
+  .sgg-head h2 { font-size: 26px; }
+  .sg .sgg-text h3 { font-size: 18px; }
+  .sgg-rows { gap: 26px; }
+  .sgg-hero .sg-lede { font-size: 15px; }
+  .sgg-path { grid-template-columns: minmax(0, 1fr); }
+  .sgg-arrow { justify-self: center; transform: rotate(90deg); line-height: 1; }
+  .sgg-cost { padding: 12px 12px 14px; }
+  .sgg-cost table { font-size: 13px; }
+  .sgg-cost th, .sgg-cost td { padding: 9px 4px; }
+  .sgg-cost tbody th { width: 26%; }
+}

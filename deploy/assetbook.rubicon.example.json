@@ -1,0 +1,24 @@
+{
+  "network": "mainnet",
+  "bridge": "REPLACE_WITH_RUBICON_BRIDGE",
+  "romeSplFactory": "REPLACE_WITH_E1",
+  "legacySplFactory": "REPLACE_WITH_LEGACY_FACTORY_3_0_0",
+  "homeNetwork": 31,
+  "deployer": "REPLACE_WITH_DEPLOYER",
+  "adminSafe": "REPLACE_WITH_ADMIN_SAFE",
+  "fastSafe": "REPLACE_WITH_FAST_SAFE",
+  "timelockDelaySeconds": 3600,
+  "bridgeDeploymentBlock": "REPLACE_WITH_BRIDGE_DEPLOYMENT_BLOCK_NUMBER",
+  "bridgeCreationTx": "REPLACE_WITH_BRIDGE_CREATION_TX_HASH",
+  "wsolMint": "REPLACE_WITH_WSOL_MINT",
+  "grandfather": [
+    {
+      "mint": "REPLACE_WITH_GRANDFATHERED_MINT",
+      "wrapper": "REPLACE_WITH_ITS_LEGACY_WRAPPER"
+    }
+  ],
+  "uriBase": "https://solgate.romeprotocol.xyz/v1/token-json/",
+  "expect": {
+    "uriBase": "https://solgate.romeprotocol.xyz/v1/token-json/"
+  }
+}

@@ -1,0 +1,276 @@
+# AggKit config for Rome, a template. Render it with aggkit/render.sh; the output holds an RPC URL
+# with a token and goes under aggkit/run/ (git-ignored), never into git.
+# AggKit version: the Rome services (this config) run v0.12.0-rc4 with the patch in aggkit/patches; the bridge services of the other
+# connected chains run v0.11.1 with config.chain.toml.tmpl. The settings below are the ones that differ from AggKit's
+# defaults (config/default.go at that pin; v0.11.1 and v0.12.0-rc4 have the same defaults for every key set here, except
+# the new SupportNonEthereumWithMaxGapsInBlocks and the BlockFinality of [BridgeL2Sync] and [L2GERSync], whose default
+# moved from LatestBlock to FinalizedBlock, the value set here); everything else keeps the default.
+# Variables are written as dollar-brace NAME. A variable may carry
+# a default (dollar-brace NAME, colon, dash, DEFAULT, close brace): used when NAME is not set.
+
+# --- Mandatory values (default.go DefaultMandatoryVars) ---
+PathRWData = "/data"
+L1URL = "${L1_RPC_URL}"
+#%if AGGKIT_PROCESS!=validator|member% L2URL = "${L2_RPC_URL}"
+#%if AGGKIT_PROCESS=validator% # A validator reads Rome through its own relay on its host: the claim syncer's eth_getLogs from block 0 needs it.
+#%if AGGKIT_PROCESS=validator% L2URL = "http://${AGGKIT_BIND_ADDR}:${L2_RELAY_PORT:-8547}"
+#%if AGGKIT_PROCESS=member% # A committee member reads Rome through its own relay on its host, the same relay a validator has.
+#%if AGGKIT_PROCESS=member% L2URL = "http://${AGGKIT_BIND_ADDR}:${L2_RELAY_PORT:-8548}"
+OpNodeURL = ""
+AggLayerURL = "${AGGLAYER_GRPC_URL}"
+# Unused: the signer is an ecdsa-multisig chain, no aggchain proof.
+AggchainProofURL = ""
+# The aggsender key. Keystores are made at run time from the key files.
+#%if AGGORACLE_MODE=off% # AggSender-only mode (AGGORACLE_MODE=off): the signer process runs the AggSender alone, with its key in KMS, so
+#%if AGGORACLE_MODE=off% # no keystore line is rendered here or in the AggOracle's table below, and the KMS line is required. Any other mode renders as before.
+#%if AGGORACLE_MODE!=off|committee|kms% SequencerPrivateKeyPath = "/etc/aggkit/aggsender.keystore"
+#%if AGGORACLE_MODE!=off|committee|kms% SequencerPrivateKeyPassword = "${KEYSTORE_PASSWORD}"
+#%if AGGORACLE_MODE=off,AGGSENDER_STANDBY_KEYSTORE=yes% # The standby keystore (AGGSENDER_STANDBY_KEYSTORE=yes): the AggSender alone signs with the standby key's keystore, and only that one.
+#%if AGGORACLE_MODE=off,AGGSENDER_STANDBY_KEYSTORE=yes% SequencerPrivateKeyPath = "/etc/aggkit/aggsender.keystore"
+#%if AGGORACLE_MODE=off,AGGSENDER_STANDBY_KEYSTORE=yes% SequencerPrivateKeyPassword = "${KEYSTORE_PASSWORD}"
+#%if AGGORACLE_MODE=committee,AGGSENDER_KEYSTORE=yes,AGGKIT_PROCESS!=member% # Member 1 with the AggSender on its keystore (AGGSENDER_KEYSTORE=yes): only the AggSender's keystore is named here; member 1 signs in KMS (the AggOracle's table below).
+#%if AGGORACLE_MODE=committee,AGGSENDER_KEYSTORE=yes,AGGKIT_PROCESS!=member% SequencerPrivateKeyPath = "/etc/aggkit/aggsender.keystore"
+#%if AGGORACLE_MODE=committee,AGGSENDER_KEYSTORE=yes,AGGKIT_PROCESS!=member% SequencerPrivateKeyPassword = "${KEYSTORE_PASSWORD}"
+# With the AggSender's key in a KMS (mainnet), this one line replaces AggKit's default signer, a keystore made from the two
+# values above: it is written as the default is, a string that holds the inline table, so every place that takes the AggSender's key
+# takes it ([AggSender], [Validator] Signer and the optimistic mode's sequencer key). The key version's resource name comes from
+# the environment (AGGSENDER_PRIVATE_KEY_LINE). With no KMS key named the default stands: the keystore.
+#%if AGGORACLE_MODE!=off|committee|kms% ${AGGSENDER_PRIVATE_KEY_LINE:-# no KMS key is named: the AggSender signs with the keystore above}
+#%if AGGORACLE_MODE=off,AGGSENDER_STANDBY_KEYSTORE!=yes,AGGKIT_PROCESS!=validator% ${AGGSENDER_PRIVATE_KEY_LINE}
+#%if AGGORACLE_MODE=committee,AGGKIT_PROCESS!=member,AGGSENDER_KEYSTORE!=yes% # Member 1 (AGGORACLE_MODE=committee in the signer process): the AggSender and the committee member both sign in KMS, so no keystore and no password are rendered.
+#%if AGGORACLE_MODE=committee,AGGKIT_PROCESS!=member,AGGSENDER_KEYSTORE!=yes% ${AGGSENDER_PRIVATE_KEY_LINE}
+#%if AGGORACLE_MODE=committee,AGGKIT_PROCESS=member% # A committee member on its own host (AGGKIT_PROCESS=member) runs no AggSender: only its member key below.
+#%if AGGORACLE_MODE=kms,AGGKIT_COMPONENTS!=aggoracle% # The single AggOracle (AGGORACLE_MODE=kms): the AggSender and the AggOracle both sign in KMS, so no keystore and no password are rendered.
+#%if AGGORACLE_MODE=kms,AGGKIT_COMPONENTS!=aggoracle% ${AGGSENDER_PRIVATE_KEY_LINE}
+#%if AGGORACLE_MODE=kms,AGGKIT_COMPONENTS=aggoracle% # The AggOracle alone (AGGORACLE_MODE=kms, AGGKIT_COMPONENTS=aggoracle): no AggSender runs here, so no AggSender key is rendered.
+# AggKit reads the rollup data (RollupIDToRollupData) AT this block for the initial local exit root
+# (cmd/run.go GetInitialLER), so it must be on or after the rollup manager's deployment: the block
+# the rollup creation block (ROLLUP_CREATION_BLOCK). The two below are log-scan starts, where earlier is fine.
+rollupCreationBlockNumber = ${ROLLUP_CREATION_BLOCK}
+rollupManagerCreationBlockNumber = ${L1_START_BLOCK}
+genesisBlockNumber = ${L1_START_BLOCK}
+
+[L1Config]
+URL = "${L1_RPC_URL}"
+chainId = ${L1_CHAIN_ID}
+polygonZkEVMGlobalExitRootAddress = "${L1_GER_ADDR}"
+polygonRollupManagerAddress = "${ROLLUP_MANAGER_ADDR}"
+polTokenAddress = "${POL_TOKEN_ADDR}"
+polygonZkEVMAddress = "${ROLLUP_ADDR}"
+BridgeAddr = "${L1_BRIDGE_ADDR}"
+
+[L2Config]
+GlobalExitRootAddr = "${L2_GER_ADDR}"
+BridgeAddr = "${L2_BRIDGE_ADDR}"
+#%if AGGORACLE_MODE=committee% AggOracleCommitteeAddr = "${AGGORACLE_COMMITTEE_ADDR}"
+
+[Log]
+Environment = "production"
+Level = "info"
+Outputs = ["stderr"]
+
+# The previous local exit root of a new rollup. AggKit's default leaves it unset and reads it from the rollup manager
+# (the line below is then a comment). A new rollup sets the line itself: InitialLER = the root of an empty tree, never zero.
+[L2NetworkConfig]
+${L2_INITIAL_LER_LINE:-# InitialLER is not set: AggKit reads it from the rollup manager (its default)}
+
+# --- Rome settings ---
+# Rome block hashes are not geth RLP hashes: read them from the JSON (aggkit#1397). The default
+# is already true; it is set here so a changed default cannot break Rome. The default is the
+# reference `{{L2RPC}}`, not a table, so this table replaces it and every field is written out
+# (values of default.go).
+[Common.L2RPC]
+Mode = "basic"
+#%if AGGKIT_PROCESS!=validator|member% URL = "${L2_RPC_URL}"
+#%if AGGKIT_PROCESS=validator% URL = "http://${AGGKIT_BIND_ADDR}:${L2_RELAY_PORT:-8547}"
+#%if AGGKIT_PROCESS=member% URL = "http://${AGGKIT_BIND_ADDR}:${L2_RELAY_PORT:-8548}"
+RetryMode = "backoff"
+MaxRetries = 5
+InitialBackoff = "2s"
+MaxBackoff = "10s"
+BackoffMultiplier = 2.0
+HashFromJSON = true
+BatchBlockHeaderRetrieval = true
+# Rome block numbers are Solana slots, and a skipped slot has no block (eth_getBlockByNumber answers null). With this set, a
+# null block below Rome's head resolves to the nearest earlier block, looking back at most this many blocks (aggkit#1936,
+# v0.12.0-rc4; v0.11.1 ignores the key and retries forever on a null window end). The longest run of skipped slots measured
+# is 16 (800,000 slots), so 64 is four times that; each null block costs up to this many extra header calls, and
+# runs are mostly 4. Rome's L2 only: it stays 0 on every L1 and on every regular EVM chain, and AggKit's multidownloader
+# refuses to start with it above 0 (the L2 multidownloader is off by default, and so is not started here). It acts on single
+# header reads, not on the batched retrieval, which only the multidownloader uses.
+SupportNonEthereumWithMaxGapsInBlocks = 64
+
+# Rome's proxy serves the finalized and safe tags: one batched
+# request for latest, safe and finalized returned the same block, so a syncer on FinalizedBlock does not trail the head.
+# Every Rome syncer tracks finalized. AggKit v0.11.1 takes the value in these three tables (bridgesync/config.go:15,
+# l2gersync/config.go:13, reorgdetector/config.go:24: the same enum as LatestBlock).
+[ReorgDetectorL2]
+FinalizedBlock = "FinalizedBlock"
+
+# Rome block numbers are Solana slots, and a skipped slot has no block: eth_getBlockByNumber returns
+# null for it. AggKit's EVMDownloader (sync/evmdownloader.go, reportEmptyBlock) fetches the header of
+# the last block of each window and, on v0.11.1, retries forever when that block is a gap. With a window of a
+# million blocks, while AggKit is less than a million slots (about three days) behind the
+# head, every window ends at Rome's finalized head (it is a block the proxy returned, so it exists), so no gap is
+# asked for. Both L2 syncers below carry it. On v0.12.0-rc4 SupportNonEthereumWithMaxGapsInBlocks (above) also covers
+# a window that ends on a gap; the windows stay at a million.
+[BridgeL2Sync]
+BlockFinality = "FinalizedBlock"
+SyncBlockChunkSize = 1000000
+InitialBlockNum = ${L2_BRIDGE_START_BLOCK}
+# "auto" would trace each bridge event with debug_traceTransaction to fill FromAddress; Rome's
+# proxy does not serve that method. The claim syncer does not trace sovereign claims: it
+# drops a ClaimEvent when the tx carries a DetailedClaimEvent (aggkit v0.11.1,
+# claimsync/downloader.go:400-429).
+SyncFromInBridges = "false"
+
+[L2GERSync]
+BlockFinality = "FinalizedBlock"
+SyncBlockChunkSize = 1000000
+InitialBlockNum = ${L2_GER_START_BLOCK}
+
+# --- L1 side: gentle on the hosted endpoint, from the start block of the contracts ---
+# A hosted L1 endpoint can answer 429 to the L1 multidownloader's batched header retrieval (246 headers at once)
+# and to its parallel per-block FilterLogs. Two parallel header calls, no batching and a patient
+# backoff avoid it. Each table is written in full (values of default.go) so the values
+# we run are in one place. {{PathRWData}} and {{L1Config.URL}} are filled
+# in by AggKit itself, not by render.sh.
+[L1Multidownloader]
+Enabled = true
+DeveloperMode = false
+StoragePath = "{{PathRWData}}/l1_multidownloader.sqlite"
+#%if AGGKIT_PROCESS!=validator|member% BlockChunkSize = 1000
+#%if AGGKIT_PROCESS=validator|member% # A validator or a committee member: a throttled start, 2,000-block windows and 2 header calls in flight.
+#%if AGGKIT_PROCESS=validator|member% BlockChunkSize = 2000
+MaxParallelBlockHeaderRetrieval = ${L1_MAX_PARALLEL_HEADERS:-2}
+BlockFinality = "FinalizedBlock"
+WaitPeriodToCheckCatchUp = "10s"
+# How often the multidownloader looks for a new Ethereum block and re-reads its unsafe zone of block headers (a step costs
+# about 130 calls at the tip). 60 s, not AggKit's 5 s: the L1 info tree takes a new block at the next
+# step, so a deposit is ready up to 30 s later than with 30 s (it takes about 2 minutes now).
+PeriodToCheckReorgs = "60s"
+
+[L1NetworkConfig.RPC]
+Mode = "basic"
+URL = "{{L1Config.URL}}"
+RetryMode = "backoff"
+MaxRetries = 10
+InitialBackoff = "2s"
+MaxBackoff = "30s"
+BackoffMultiplier = 2.0
+HashFromJSON = true
+BatchBlockHeaderRetrieval = false
+# Ethereum has no skipped slots: SupportNonEthereumWithMaxGapsInBlocks stays at AggKit's default, 0, on every L1 (only Rome's L2 has a
+# value above 0, in [Common.L2RPC]); it is not written here, so the L1 tables stay the same as config.chain.toml.tmpl's.
+
+# BlockFinality is how far behind Ethereum's head the L1 info tree is read. AggKit's default is FinalizedBlock
+# (about 13 to 19 minutes); the profiles set LatestBlock/-6.
+[L1InfoTreeSync]
+BlockFinality = "${L1_INFO_TREE_BLOCK_FINALITY:-FinalizedBlock}"
+InitialBlock = ${L1_START_BLOCK}
+# AggKit's default is 100ms: ten ticks a second against a block every 12 s (they read memory and SQLite, not the endpoint).
+WaitForNewBlocksPeriod = "1s"
+
+# AggKit's default is 3s, about four reads of the head per L1 block. One per block (12 s) is enough: the L1 info tree
+# trails the head by 6 blocks (LatestBlock/-6), so a deposit listed 12 s later is not ready later. The claim syncer
+# (ClaimL1Sync) takes this value too.
+[BridgeL1Sync]
+InitialBlockNum = ${L1_START_BLOCK}
+WaitForNewBlocksPeriod = "12s"
+# No sender lookups on Ethereum: "auto" would trace every deposit sent through a contract and backfill missing senders in a loop.
+# Solgate never reads from_address, txn_sender or to_address (backend/src/aggkit/client.ts). A shared endpoint's request limit is hit otherwise.
+SyncFromInBridges = "false"
+
+# The L1 claim syncer traces every claim it reads (debug_traceTransaction, one at a time, a failure retried every 1 s with no limit:
+# claimsync syncFullClaims has no switch). AggKit's own default start is the bridge syncer's InitialBlockNum, and so is this when
+# L1_CLAIM_START_BLOCK is unset or empty. The Ethereum mainnet profile sets it about 30 days back from the head: no tree needs the
+# older claims, and Solgate's claim-fee estimate reads the latest 200 only. A database that exists keeps its stored block and ignores this.
+[ClaimL1Sync]
+InitialBlockNum = ${L1_CLAIM_START_BLOCK:-${L1_START_BLOCK}}
+
+# Polling at its own pace. The legacy reorg detector of the bridge and claim syncers re-reads the header of
+# every block they hold above the finalized block (about 75 blocks each) on every pass, with no cache: at AggKit's 2s that was
+# about 50 requests a second per bridge service. 5 minutes is
+# about 0.7 a second. Nothing waits for it: the syncers do not, and a block is re-checked about three times before L1
+# finalizes it. FinalizedBlock stays AggKit's default.
+[ReorgDetectorL1]
+CheckReorgsInterval = "5m"
+
+# --- AggSender: certificates to the AggLayer node ---
+[AggSender]
+Mode = "PessimisticProof"
+TriggerCertMode = "ASAP"
+CheckStatusCertificateInterval = "5s"
+# Three settings Polygon's sources advise for a real AggLayer, the proving finality and the retry table below.
+# Each takes AggKit's own default here; the profiles set them.
+UnsetClaimsMaxLogBlockRange = ${AGGSENDER_UNSET_CLAIMS_MAX_LOG_BLOCK_RANGE:-0}
+RetryCertAfterInError = ${AGGSENDER_RETRY_CERT_AFTER_IN_ERROR:-false}
+RequireCommitteeMembershipCheck = ${AGGSENDER_REQUIRE_COMMITTEE_MEMBERSHIP_CHECK:-false}
+# Which L1 info root a certificate is proven against: how far behind Ethereum's head. The default holds a certificate
+# back until the deposit it carries a claim for is final. It may be deeper than [L1InfoTreeSync] BlockFinality, never shallower (AggKit
+# refuses to start): the profiles set 8 blocks deeper, so that each validator, which polls Ethereum on its own 60 s clock, holds
+# the leaf the AggSender proves.
+BlockFinalityForL1InfoTree = "${AGGSENDER_BLOCK_FINALITY_FOR_L1_INFO_TREE:-FinalizedBlock}"
+#%if AGGSENDER_VERIFY_EXIT_ROOT_ON_CHAIN=true,AGGKIT_PROCESS!=member% # Exit-root guard ON (AGGSENDER_VERIFY_EXIT_ROOT_ON_CHAIN=true): before sending, the certificate is checked against the L2 bridge contract. Needs Rome's patched AggKit image (AGGKIT_IMAGE): upstream's does not know these keys.
+#%if AGGSENDER_VERIFY_EXIT_ROOT_ON_CHAIN!=true|false|% ${AGGSENDER_VERIFY_EXIT_ROOT_ON_CHAIN_MUST_BE_TRUE_OR_FALSE}
+#%if AGGSENDER_VERIFY_EXIT_ROOT_ON_CHAIN=true,AGGKIT_PROCESS!=member% VerifyExitRootOnChain = true
+#%if AGGSENDER_VERIFY_EXIT_ROOT_ON_CHAIN=true,AGGSENDER_VERIFY_EXIT_ROOT_MAX_WAIT!=,AGGKIT_PROCESS!=member% VerifyExitRootMaxWait = "${AGGSENDER_VERIFY_EXIT_ROOT_MAX_WAIT}"
+
+# How a failed build or send of a certificate is retried (AggKit's default table: mode delays, 1m 1m 2m 5m 5m 8m, 6 retries).
+[AggSender.RetriesToBuildAndSendCertificate]
+RetryMode = "delays"
+Delays = ${AGGSENDER_RETRY_DELAYS:-[ "1m", "1m", "2m", "5m", "5m", "8m" ]}
+MaxRetries = ${AGGSENDER_RETRY_MAX_RETRIES:-6}
+
+[AggSender.AgglayerClient.GRPC]
+URL = "${AGGLAYER_GRPC_URL}"
+UseTLS = ${AGGLAYER_GRPC_USE_TLS:-false}
+#%if AGGKIT_PROCESS=validator% # --- A validator (AGGKIT_PROCESS=validator, --components=aggsender-validator) ---
+#%if AGGKIT_PROCESS=validator% # Its signer is its own KMS key. AggKit's defaults take the rest from [AggSender] (the AggLayer client, the rollup manager and its creation block, the global exit root), which this file sets.
+#%if AGGKIT_PROCESS=validator% [Validator]
+#%if AGGKIT_PROCESS=validator% # An inline table here: a string is refused for [Validator] Signer (AggKit decodes only AggsenderPrivateKey's string form, through its default variable).
+#%if AGGKIT_PROCESS=validator% Signer = {Method = "${AGGKIT_SIGNER_METHOD}", KeyName = "${VALIDATOR_KMS_KEY}"}
+#%if AGGKIT_PROCESS=validator% Mode = "PessimisticProof"
+#%if AGGKIT_PROCESS=validator% # True on every chain: a key outside the on-chain signer set stops the validator at start. A catch-up before the address is put
+#%if AGGKIT_PROCESS=validator% # in the set names false (VALIDATOR_REQUIRE_COMMITTEE_MEMBERSHIP_CHECK=false); the render is made again with true once the set is read back.
+#%if AGGKIT_PROCESS=validator% RequireCommitteeMembershipCheck = ${VALIDATOR_REQUIRE_COMMITTEE_MEMBERSHIP_CHECK:-true}
+#%if AGGKIT_PROCESS=validator% AgglayerBridgeL2Addr = "${L2_BRIDGE_ADDR}"
+#%if AGGKIT_PROCESS=validator% UnsetClaimsMaxLogBlockRange = ${AGGSENDER_UNSET_CLAIMS_MAX_LOG_BLOCK_RANGE:-0}
+#%if AGGKIT_PROCESS=validator% # The finality of its own L1 info tree, the least AggKit allows: a validator refuses a certificate proved against a root newer than this, so it takes
+#%if AGGKIT_PROCESS=validator% # every root the AggSender may prove, which is never newer than the tree's (the AggSender's finality is the same or deeper).
+#%if AGGKIT_PROCESS=validator% BlockFinalityForL1InfoTree = "${L1_INFO_TREE_BLOCK_FINALITY:-FinalizedBlock}"
+#%if AGGKIT_PROCESS=validator,AGGSENDER_VERIFY_EXIT_ROOT_ON_CHAIN=true% # Exit-root guard ON, before signing (the same variables as the AggSender's): this validator refuses to sign a certificate the L2 bridge contract does not back.
+#%if AGGKIT_PROCESS=validator,AGGSENDER_VERIFY_EXIT_ROOT_ON_CHAIN=true% VerifyExitRootOnChain = true
+#%if AGGKIT_PROCESS=validator,AGGSENDER_VERIFY_EXIT_ROOT_ON_CHAIN=true,AGGSENDER_VERIFY_EXIT_ROOT_MAX_WAIT!=% VerifyExitRootMaxWait = "${AGGSENDER_VERIFY_EXIT_ROOT_MAX_WAIT}"
+#%if AGGKIT_PROCESS=validator% [Validator.ServerConfig]
+#%if AGGKIT_PROCESS=validator% Host = "0.0.0.0"
+#%if AGGKIT_PROCESS=validator% Port = ${VALIDATOR_PORT:-5578}
+
+# --- AggOracle: injects the L1 global exit root into the Rome GER contract ---
+#%if AGGORACLE_MODE=off% # AggOracle component does not run in this mode: nothing in this table signs. The chain id below stays.
+#%if AGGORACLE_MODE=kms% # The single AggOracle (AGGORACLE_MODE=kms): it injects each GER into the GER manager directly (no committee: no EnableAggOracleCommittee, no AggOracleCommitteeAddr) with one key in
+#%if AGGORACLE_MODE=kms% # a KMS, which must be the GER manager's updater, or AggKit stops at start. No keystore line and no password. The key is the one line below, the field the committee member's key uses.
+#%if AGGORACLE_MODE=committee% [AggOracle]
+#%if AGGORACLE_MODE=committee% # A member of the AggOracle committee: it proposes the GER to the committee contract (L2Config AggOracleCommitteeAddr above) and signs in KMS with the member's own key. The legacy AggOracle's keystore line is gone from this render.
+#%if AGGORACLE_MODE=committee% EnableAggOracleCommittee = true
+[AggOracle.EVMSender.EthTxManager]
+#%if AGGORACLE_MODE!=off|committee|kms% PrivateKeys = [{Method = "local", Path = "/etc/aggkit/aggoracle.keystore", Password = "${KEYSTORE_PASSWORD}"}]
+#%if AGGORACLE_MODE=committee|kms% PrivateKeys = [{Method = "${AGGKIT_SIGNER_METHOD}", KeyName = "${AGGORACLE_KMS_KEY}"}]
+
+[AggOracle.EVMSender.EthTxManager.Etherman]
+# AggKit's name for the chain id of the chain the oracle sends to: the Rome chain id.
+L1ChainID = ${L2_CHAIN_ID}
+
+# --- Bridge service: REST on 5577 (/bridges, /claim-proof, ...) ---
+[PublicREST]
+Host = "0.0.0.0"
+Port = 5577
+
+#%if AGGKIT_PROCESS!=validator|member% # --- Prometheus: the AggSender's metrics ---
+#%if AGGKIT_PROCESS!=validator|member% # AggKit's default is Host = "localhost", which inside a container is the container alone. 0.0.0.0 here is the container's own interface: the host
+#%if AGGKIT_PROCESS!=validator|member% # sees it only through the published port, which is published on AGGKIT_BIND_ADDR (a private address), never on 0.0.0.0.
+#%if AGGKIT_PROCESS!=validator|member% # Only a process that runs the AggSender has it: a validator or a committee member (AGGKIT_PROCESS) runs no AggSender, and keeps AggKit's default.
+#%if AGGKIT_PROCESS!=validator|member% [Prometheus]
+#%if AGGKIT_PROCESS!=validator|member% Enabled = true
+#%if AGGKIT_PROCESS!=validator|member% Host = "0.0.0.0"
+#%if AGGKIT_PROCESS!=validator|member% Port = 9091

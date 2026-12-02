@@ -1,0 +1,385 @@
+openapi: 3.1.0
+info:
+  title: Solgate messages API
+  version: 1.0.0
+  description: |
+    Cross-chain messages over the AggLayer bridge, between a Rome chain and any other chain Solgate carries: record a message that was sent, list and follow it, read its proof, and get the transaction to claim it.
+    Everything lives under `/v1/messages`. The routes exist only while the messages switch (AGGLAYER_MESSAGES) is on; with it off each answers 404. `/v1/transfers` is a separate API and answers as it always did.
+
+    Every answer carries `cache-control: no-store`. Every route is rate limited per client address (429 `rate_limited`).
+    Every error is `{ "error": <code>, "message": <words for a person>, ...extra }`. The codes of each route are listed with it and in `components.schemas.ErrorCode`.
+
+    A message is claimed by anyone: the claimer pays the destination chain's gas, and the receiver sees the bridge as its caller and the sender as the origin.
+    The API hands out transactions to sign (`steps`) and never signs or sends one.
+servers:
+  - url: /
+paths:
+  /v1/messages:
+    post:
+      operationId: recordMessages
+      summary: Record the messages of a sent transaction
+      description: |
+        Reads the transaction's receipt from the source network and records its bridge deposits: up to 16 leaves per transaction, any mix of tokens and messages, each to a network Solgate carries. A message's `claimAfter` is the nearest token before it in the transaction that goes to the same network; otherwise null.
+        The answer holds the message rows only (the token rows are recorded too and are in `/v1/transfers`). The same transaction posted again answers 200 with `created: false`.
+        Recording follows the direction's switch: a transaction out of Rome while sending out is switched off is 403 `outbound_disabled`, and into Rome 403 `inbound_disabled`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [networkId, txHash]
+              properties:
+                networkId: { type: integer, minimum: 0, description: The network the transaction was sent on. }
+                txHash: { type: string, pattern: '^0x[0-9a-fA-F]{64}$' }
+                solanaWallet: { type: string, description: A Solana public key. A hint that the sender is that wallet; it counts only when the wallet's Rome address is the receipt's sender. }
+      responses:
+        '201': { description: Recorded., content: { application/json: { schema: { $ref: '#/components/schemas/RecordAnswer' } } } }
+        '200': { description: Already recorded., content: { application/json: { schema: { $ref: '#/components/schemas/RecordAnswer' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Disabled' }
+        '404': { $ref: '#/components/responses/TxNotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Upstream' }
+    get:
+      operationId: listMessages
+      summary: List messages, or follow them (feed)
+      description: |
+        Message rows only. Give one of `wallet`, `sender`, `receiver` or `since`; with none, 400 `bad_request`.
+        An address is a 0x address or a Solana public key (its Rome address is what the rows hold).
+
+        **List** (newest first): `wallet` (the rows the wallet acts on and the rows addressed to it), or `sender` (the origin address; `receiver` may narrow it), or `receiver`. `from`, `to` and `status` narrow any of them. `cursor` is the `next` of the page before; `next` is null on the last page.
+
+        **Feed** (oldest first, for a relayer that polls): `since` is the `next` of an earlier feed answer, or an ISO time. It returns the rows updated after it and needs no address; `from`, `to`, `status`, `sender` and `receiver` narrow it. A row shows again only when it changes (its status, its flag, a claim); the worker's looks that move nothing do not write it. A query parameter given twice is 400 `bad_request`.
+        `next` is always a cursor: poll with it. A row that changes appears again after its change, and each change appears once. A change appears once it is five seconds old (the database's statement timeout, so a write still being committed is never passed by).
+        The worker's retry of a row (a bump with no real change) shows the row again too: a poller that keeps its own record of a row ignores a repeat with nothing new.
+        An ISO time with an offset (`+hh:mm`) must be URL-encoded (`%2B`): a raw `+` reads as a space and gives 400.
+      parameters:
+        - { name: wallet, in: query, schema: { type: string } }
+        - { name: sender, in: query, schema: { type: string }, description: The origin address of the message (the caller of bridgeMessage). }
+        - { name: receiver, in: query, schema: { type: string } }
+        - { name: from, in: query, schema: { type: integer, minimum: 0 }, description: The source network id. }
+        - { name: to, in: query, schema: { type: integer, minimum: 0 }, description: The destination network id. }
+        - { name: status, in: query, schema: { type: string, enum: [sent, certified, settled, ready_to_claim, claimed, in_rome_account, received, claimable] }, description: '`claimable` is `ready_to_claim`; a row whose claim the chain already records is shown as `claimed` and is left out of it.' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+        - { name: cursor, in: query, schema: { type: string }, description: The `next` of the page before. Not with `since`. }
+        - { name: since, in: query, schema: { type: string }, description: Feed mode. The `next` of a feed answer, or an ISO time. }
+      responses:
+        '200': { description: A page or a feed answer., content: { application/json: { schema: { $ref: '#/components/schemas/MessagePage' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Upstream' }
+  /v1/messages/code:
+    get:
+      operationId: getCodeFacts
+      summary: What the code at an address says
+      description: |
+        Whether an address holds code on a network, and whether that code carries the selector of the message handler, `onMessageReceived(address,uint32,bytes)` (`0x1806b5f2`). It reads the code from the network's node: no state, no database. An answer is kept for five minutes per network and address.
+        A fact about the bytes only: a contract behind a proxy may not show a handler, and a selector in the code is no proof that the handler works. `hasCode` and `hasHandler` are both null when Solgate has no node for the network or the read failed.
+        The route exists only while the messages page redesign switch (AGGLAYER_MESSAGES_SCREENS) is on, on top of the messages switch; with it off the path is read as a message id.
+      parameters:
+        - { name: network, in: query, required: true, schema: { type: integer, minimum: 0 }, description: The AggLayer network id. }
+        - { name: address, in: query, required: true, schema: { type: string, pattern: '^0x[0-9a-fA-F]{40}$' } }
+      responses:
+        '200': { description: What the code says., content: { application/json: { schema: { $ref: '#/components/schemas/CodeFacts' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /v1/messages/{id}:
+    get:
+      operationId: getMessage
+      summary: One message
+      description: 404 `not_found` for an unknown id, and for the id of a token row (it is a transfer, not a message).
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: The message., content: { application/json: { schema: { $ref: '#/components/schemas/Message' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Upstream' }
+  /v1/messages/{id}/proof:
+    get:
+      operationId: getMessageProof
+      summary: The raw proof of a message's claim
+      description: |
+        What the destination bridge's `claimMessage` takes, under the names of its arguments, and the calldata built from them (the same as the claim step's `data`). Kept for five minutes.
+        409 `proof_not_ready` until the source network's bridge service can prove the deposit; 409 `not_claimable` when the destination's bridge is not known.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: The proof., content: { application/json: { schema: { $ref: '#/components/schemas/Proof' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Upstream' }
+  /v1/messages/{id}/claim:
+    get:
+      operationId: getMessageClaim
+      summary: The step that claims a message, with its cost
+      description: |
+        The claim of the message on its destination. Every check runs in order before a step is handed out: the message is ready (409 `not_claimable`), not claimed already (answers 200 with no steps and says so in `message`, whether the chain or the stored row says claimed; the multi-claim `POST /v1/messages/claims` answers 409 `already_claimed` instead), the bridge is not paused (409 `bridge_paused`),
+        the token sent in the same transaction is claimed first (409 `claim_token_first`, with `claimAfter`), the receiver holds code (409 `receiver_has_no_code`), the proof is ready (409 `proof_not_ready`), and the claim simulated on the destination would pass (409 `message_would_fail`, with the node's words). `message_would_fail` carries `reason`: `receiver_rejects`, `receiver_call_failed` (the receiver's call failed after the claim paid its value on a Rome chain), `would_fail`, `refused` or `too_large`.
+        `cost` is the estimate of the claim at the chain's gas price now; `usdc` only on the Rome chain, whose coin is taken as one dollar. `cost` is left out when the node gives no estimate.
+        With `solanaWallet` and a destination that is the Rome chain, the step is `rome-call-from-solana`: the same call, signed by that Solana wallet. Anyone may claim, so the wallet need not be the receiver. For any other destination, 400 `evm_wallet_needed`. A claim whose data is too large to ride in one v1 transaction is 400 `message_too_large_for_solana_wallet` (an EVM wallet takes it).
+        `cost` on the Rome chain is an upper bound (see `POST /v1/messages/send`).
+        The API builds this step whether or not `messagesSolanaWallet` is on; the Solgate page offers a Solana wallet its message steps only while that switch is on.
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { name: solanaWallet, in: query, schema: { type: string } }
+      responses:
+        '200': { description: The claim., content: { application/json: { schema: { $ref: '#/components/schemas/ClaimAnswer' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Upstream' }
+  /v1/messages/claims:
+    post:
+      operationId: claimMessages
+      summary: Claim up to 10 messages together
+      description: |
+        All the messages must go to one network (else 400). Each is checked exactly as in the claim of one message; any refusal is 409 with the message's `id` named, and no step is handed out (an already claimed message is 409 `already_claimed`).
+        If the destination is not Rome and has Multicall3 (0xcA11bde05977b3631167028862bE2a173976CA11), the answer is ONE `evm-tx`: `aggregate3` with `allowFailure` false and the claims in order (by source network, then deposit count: a message waits only for a token sent before it), simulated and estimated as a whole, with `cost`. `batched` is true.
+        Otherwise (Rome, where one claim takes more than half of what one atomic transaction carries; or a chain with no Multicall3; or a single message) the answer is one step per message, in the same order, with `batched` false and the `reason`; `cost` is their sum.
+        A Solana wallet is allowed only for a Rome destination (400 `evm_wallet_needed` otherwise), and not for a claim too large for one v1 transaction (400 `message_too_large_for_solana_wallet`). When the batch reverts as a whole, each message is tried alone and the 409 `message_would_fail` names the one that fails (`id`).
+        The API builds this step whether or not `messagesSolanaWallet` is on; the Solgate page offers a Solana wallet its message steps only while that switch is on.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: { type: array, minItems: 1, maxItems: 10, uniqueItems: true, items: { type: string, format: uuid } }
+                solanaWallet: { type: string }
+      responses:
+        '200': { description: The claims., content: { application/json: { schema: { $ref: '#/components/schemas/ClaimsAnswer' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Upstream' }
+  /v1/messages/send:
+    post:
+      operationId: sendMessage
+      summary: Build the transaction that sends a message
+      description: |
+        One end must be the Rome chain, both must be networks Solgate carries, and they must differ. An EVM wallet gets an `evm-tx` to the source chain's bridge. A Solana wallet is allowed only when `from` is the Rome chain, and gets a `rome-call-from-solana` step (the same bridge call, signed per `solanaCallPath` of `/v1/switches`);
+        a Solana wallet into Rome is 400 `evm_wallet_needed`.
+
+        Value: out of Rome only as the bridge's WETH (`bridgeMessageWETH`), in whole multiples of 1,000,000,000 wei (400 `value_not_whole_units`), and the call itself never carries native value; two one-time grants come first when they are short: the wallet's SPL grant for the ETH wrapper (`grant-token`), then the wrapper's approval of the ETH adapter (`grant-bridge`). A Solana wallet cannot carry value (400 `value_needs_evm_wallet`).
+        Into Rome, from a chain whose coin is ETH, value is the call's own value (payable `bridgeMessage`); from a chain whose coin is not ETH, 400 `value_not_supported`.
+        A direction whose switch is off is 403 `outbound_disabled` (from Rome) or `inbound_disabled` (into Rome), as recording it is. A paused source bridge is 409 `bridge_paused`. When the backend has a node for the source chain, the call is simulated from the wallet's Rome address and estimated; a failure is 409 `send_would_fail` with the node's words. A grant that is still to be signed comes first, and then the send is not simulated.
+        `cost` on the Rome chain is an upper bound: there `eth_estimateGas` is at least 21,000, and a call that uses Solana programs is billed about 10,001 gas, so the dollars shown (`usdc`) are never below what is paid.
+        A Solana wallet's send is one v1 transaction (Solgate has no iterative path): a send whose data is too large to ride in one is 400 `message_too_large_for_solana_wallet` (an EVM wallet takes it).
+        A receiver that is the zero address is 400 `bad_receiver`: nothing sent there reaches anyone, so nothing is built.
+        `origin` is the address the receiver will see as the sender. A receiver with no code on the destination is a warning, never a refusal.
+        Record the sent transaction afterwards with `POST /v1/messages`.
+        The API builds this step whether or not `messagesSolanaWallet` is on; the Solgate page offers a Solana wallet its message steps only while that switch is on.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [from, to, receiver, data, wallet]
+              properties:
+                from: { type: integer, minimum: 0, description: The source network id. }
+                to: { type: integer, minimum: 0, description: The destination network id. }
+                receiver: { type: string, pattern: '^0x[0-9a-fA-F]{40}$', description: The contract on the destination whose onMessageReceived runs. }
+                data: { type: string, pattern: '^0x([0-9a-fA-F]{2})*$', description: The message, as 0x hex, at most 8192 bytes (what one 12,000-byte log line holds after base64, the size proved kept; raised when more is proved). }
+                value: { type: string, pattern: '^[0-9]+$', default: '0', description: Wei, as text. }
+                forceUpdateGlobalExitRoot: { type: boolean, default: true }
+                wallet: { type: string, description: A 0x address, or a Solana public key. }
+      responses:
+        '200': { description: The steps., content: { application/json: { schema: { $ref: '#/components/schemas/SendAnswer' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Disabled' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { $ref: '#/components/responses/Upstream' }
+components:
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    BadRequest: { description: 'The request is not well formed or cannot be answered: `bad_request`, `bad_wallet`, `bad_tx`, `bad_network`, `evm_wallet_needed`, `value_not_whole_units`, `value_needs_evm_wallet`, `value_not_supported`, `message_too_large_for_solana_wallet`, `bad_receiver`.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Disabled: { description: 'This direction is switched off (recording it, or building its send): `outbound_disabled` or `inbound_disabled`.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    NotFound: { description: '`not_found`: no message has that id (a token row is not one).', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    TxNotFound: { description: '`tx_not_found`: the transaction is not mined yet.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Conflict: { description: 'Nothing can be handed out now: `not_claimable`, `already_claimed`, `claim_token_first`, `receiver_has_no_code`, `message_would_fail`, `bridge_paused`, `proof_not_ready`, `not_available`, `send_would_fail`. A refusal of one message in a multi-claim names it as `id`.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    RateLimited: { description: '`rate_limited`: too many requests; try again in a minute.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Upstream: { description: '`upstream_unavailable`: something Solgate reads did not answer; try again shortly.', content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+  schemas:
+    CodeFacts:
+      type: object
+      required: [hasCode, hasHandler]
+      properties:
+        hasCode: { type: [boolean, 'null'], description: Whether the address holds code on the network. }
+        hasHandler: { type: [boolean, 'null'], description: Whether that code carries the selector of onMessageReceived(address,uint32,bytes). }
+    ErrorCode:
+      type: string
+      enum:
+        - bad_request
+        - bad_wallet
+        - bad_tx
+        - bad_network
+        - evm_wallet_needed
+        - value_not_whole_units
+        - value_needs_evm_wallet
+        - value_not_supported
+        - message_too_large_for_solana_wallet
+        - bad_receiver
+        - outbound_disabled
+        - inbound_disabled
+        - not_found
+        - tx_not_found
+        - not_claimable
+        - already_claimed
+        - claim_token_first
+        - receiver_has_no_code
+        - message_would_fail
+        - bridge_paused
+        - proof_not_ready
+        - not_available
+        - send_would_fail
+        - rate_limited
+        - upstream_unavailable
+    Error:
+      type: object
+      required: [error, message]
+      properties:
+        error: { $ref: '#/components/schemas/ErrorCode' }
+        message: { type: string }
+        id: { type: string, description: The message a multi-claim refusal is about. }
+        claimAfter: { type: integer, description: With `claim_token_first`, the deposit count of the token to claim first. }
+        data: { type: string, description: With `message_would_fail`, the revert data when the node gives it. }
+    Network:
+      type: object
+      required: [networkId, name]
+      properties:
+        networkId: { type: integer }
+        name: { type: string }
+    Stage:
+      type: object
+      required: [status, txHash, at, explorerUrl]
+      properties:
+        status: { $ref: '#/components/schemas/Status' }
+        txHash: { type: [string, 'null'] }
+        at: { type: string, format: date-time }
+        explorerUrl: { type: [string, 'null'] }
+    Status:
+      type: string
+      enum: [sent, certified, settled, ready_to_claim, claimed, in_rome_account, received]
+    Message:
+      type: object
+      required: [id, status, needsAttention, source, destination, sender, receiver, value, dataHash, data, dataTooLarge, claimAfter, sourceTxHash, claimTxHash, stages, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/Status' }
+        needsAttention: { type: boolean }
+        source: { $ref: '#/components/schemas/Network' }
+        destination: { $ref: '#/components/schemas/Network' }
+        sender:
+          type: object
+          description: The origin the receiver sees.
+          required: [networkId, address, solanaWallet]
+          properties:
+            networkId: { type: integer }
+            address: { type: string }
+            solanaWallet: { type: boolean, description: The address is a Solana wallet's Rome address. }
+        receiver: { type: string, description: The contract on the destination whose onMessageReceived runs. }
+        value: { type: string, description: The coin the message carries, in wei. }
+        dataHash: { type: string, description: keccak256 of the data (the leaf holds only the hash). }
+        data: { type: [string, 'null'], description: The data as 0x hex, read from the source network's bridge service and kept; null until the service has indexed it. In a list, also null when the data is larger than 8192 bytes (`dataTooLarge`): `GET /v1/messages/{id}` gives it. }
+        dataTooLarge: { type: boolean, description: 'True in a list when the data is larger than 8192 bytes and is left out; always false from `GET /v1/messages/{id}`.' }
+        claimAfter: { type: [integer, 'null'], description: The deposit count of the token sent in the same transaction to the same network, which is claimed first. }
+        sourceTxHash: { type: string }
+        claimTxHash: { type: [string, 'null'] }
+        stages: { type: array, items: { $ref: '#/components/schemas/Stage' } }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    RecordAnswer:
+      type: object
+      required: [created, messages]
+      properties:
+        created: { type: boolean }
+        messages: { type: array, items: { $ref: '#/components/schemas/Message' } }
+    MessagePage:
+      type: object
+      required: [items, next]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Message' } }
+        next: { type: [string, 'null'], description: 'List: the cursor of the next page, null on the last. Feed: always a cursor to poll with.' }
+    Proof:
+      type: object
+      required: [bridge, l1InfoTreeIndex, proof, calldata]
+      properties:
+        bridge: { type: string, description: The destination network's bridge. }
+        l1InfoTreeIndex: { type: integer }
+        proof:
+          type: object
+          description: The arguments of the bridge's claimMessage, under the names of its ABI.
+          required: [smtProofLocalExitRoot, smtProofRollupExitRoot, globalIndex, mainnetExitRoot, rollupExitRoot, originNetwork, originAddress, destinationNetwork, destinationAddress, amount, metadata]
+          properties:
+            smtProofLocalExitRoot: { type: array, minItems: 32, maxItems: 32, items: { type: string } }
+            smtProofRollupExitRoot: { type: array, minItems: 32, maxItems: 32, items: { type: string } }
+            globalIndex: { type: string, description: A decimal string. }
+            mainnetExitRoot: { type: string }
+            rollupExitRoot: { type: string }
+            originNetwork: { type: integer }
+            originAddress: { type: string }
+            destinationNetwork: { type: integer }
+            destinationAddress: { type: string }
+            amount: { type: string, description: A decimal string. }
+            metadata: { type: string }
+        calldata: { type: string, description: claimMessage with these arguments. }
+    Step:
+      type: object
+      description: One transaction to sign, as `/v1/route` and the quote give them.
+      required: [id, kind, chain, networkId, to, data, value, label, oneTime, skipIf]
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [evm-tx, rome-call-from-solana] }
+        chain: { type: string }
+        networkId: { type: integer }
+        to: { type: string }
+        data: { type: string }
+        value: { type: string, description: Wei of the chain's coin, as text. }
+        label: { type: string }
+        oneTime: { type: boolean }
+        skipIf: { type: [object, 'null'], description: A read that proves the step is already done. }
+        relayOnRefusal: { type: boolean, const: false }
+    Cost:
+      type: object
+      required: [networkId, gas, gasPrice, fee]
+      properties:
+        networkId: { type: integer }
+        gas: { type: string, description: The estimate, in gas units. }
+        gasPrice: { type: string, description: The chain's gas price now, in its base units. }
+        fee: { type: string, description: gas times gasPrice, in the chain's base units. }
+        usdc: { type: string, description: 'The fee in dollars, only on the Rome chain (its coin is taken as one dollar).' }
+    ClaimAnswer:
+      type: object
+      required: [steps]
+      properties:
+        steps: { type: array, items: { $ref: '#/components/schemas/Step' } }
+        cost: { $ref: '#/components/schemas/Cost' }
+        message: { type: string, description: Why there is nothing to sign, when there is nothing. }
+    ClaimsAnswer:
+      type: object
+      required: [steps, batched]
+      properties:
+        steps: { type: array, items: { $ref: '#/components/schemas/Step' } }
+        batched: { type: boolean }
+        reason: { type: string, description: Why there is no batch, when there is none. }
+        cost: { $ref: '#/components/schemas/Cost' }
+    SendAnswer:
+      type: object
+      required: [steps, origin]
+      properties:
+        steps: { type: array, items: { $ref: '#/components/schemas/Step' } }
+        origin: { type: string, description: The address the destination will see as the sender. }
+        cost: { $ref: '#/components/schemas/Cost' }
+        warnings: { type: array, items: { type: string, enum: [receiver_has_no_code] } }

@@ -1,0 +1,23 @@
+node_modules
+.next/
+dist/
+out/
+cache/
+out-rgp/
+cache-rgp/
+broadcast/
+.env
+.env.*
+!.env.example
+*.keypair.json
+*.key
+*.tsbuildinfo
+next-env.d.ts
+test-results/
+.DS_Store
+.cache/
+# deploy/: configs and outputs carry addresses, and env files carry keys
+deploy/config/
+deploy/out/
+# aggkit/: rendered configs carry RPC URLs, keys and keystores
+aggkit/run/

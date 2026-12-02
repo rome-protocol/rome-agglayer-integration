@@ -1,0 +1,1131 @@
+/* The new screens, built as classes. Everything sits under .sg.
+   The tokens are the design system's own values; the fonts and the logo are the app's. */
+.sg {
+  --rome-purple: #5e0a60;
+  --rome-purple-hover: #4a0849;
+  --rome-dark-purple: #140218;
+  /* the six letter-mark colours, as the theme sets them (theme.css); white letters on every one */
+  --mark-0: #5e0a60; --mark-1: #4c084e; --mark-2: #7e3b80; --mark-3: #1f6c9c; --mark-4: #1f7a3f; --mark-5: #726774;
+  --rome-pink: #f9e3f2;
+  --rome-blue: #dbeff7;
+  --rome-lavender: #d5d3ea;
+  --rome-stone-100: #d8d1c3;
+  --fg-inverse: #fbf8f4;
+  --border-strong: rgb(20 2 24 / 0.32);
+  --status-good: #1f6b46;
+  --status-warn: #b45309;
+  --r-sm: 8px;
+  --shadow-md: 0 8px 24px rgb(20 2 24 / 0.08);
+  /* The canvas's cuts: Untitled Serif Regular and IBM Plex Mono Medium (families of their own, see app/layout.tsx), then the app's usual fallbacks. */
+  --serif: var(--font-serif), Literata, Georgia, serif;
+  --mono: var(--font-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --grad-hero-wash: radial-gradient(120% 80% at 50% 0%, #f9e3f2 0%, #fbf8f4 60%);
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--grad-hero-wash);
+  background-color: var(--bg-page);
+  color: var(--fg1);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: normal;
+}
+/* :where keeps these resets weaker than every class below */
+:where(.sg) a { color: var(--rome-purple); }
+:where(.sg) a:hover { color: var(--rome-purple-hover); }
+:where(.sg) button { font-family: inherit; cursor: pointer; }
+:where(.sg) button:disabled { cursor: default; }
+.sg :focus-visible { outline: 2px solid var(--rome-purple); outline-offset: 2px; }
+.sg-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sg-mono-label { font-family: var(--sans); font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--fg2); }
+
+/* The top bar */
+.sg-nav { border-bottom: 1px solid var(--border-subtle); background: rgb(251 248 244 / 0.8); }
+.sg-nav-in { box-sizing: content-box; max-width: 1120px; margin: 0 auto; padding: 0 24px; height: 64px; display: flex; align-items: center; gap: 28px; flex-wrap: wrap; }
+.sg a.sg-brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--fg1); }
+.sg-brand img { display: block; height: 20px; width: auto; max-width: none; }
+.sg-brand span { font-family: var(--serif); font-size: 21px; letter-spacing: -0.01em; }
+.sg-tabs { display: flex; gap: 4px; }
+.sg-tab { font-family: var(--sans); font-size: 15px; font-weight: 500; padding: 8px 14px; border-radius: var(--r-pill); border: 0; background: transparent; color: var(--fg2); }
+.sg-tab svg { margin-left: 5px; vertical-align: -2px; }
+.sg-tab .sg-n { font: 600 12px var(--sans); font-variant-numeric: tabular-nums; margin-left: 2px; padding: 1px 6px; border-radius: 999px; background: var(--chip-bg, var(--bg-surface)); box-shadow: inset 0 0 0 1px var(--btn2-edge, var(--border-default)); color: var(--ink, var(--fg1)); }
+.sg-tab[aria-current="page"] .sg-n { background: transparent; box-shadow: inset 0 0 0 1px currentColor; color: inherit; }
+.sg-tab[aria-current="page"] { background: var(--rome-dark-purple); color: var(--fg-inverse); font-weight: 600; }
+.sg-tab:hover:not([aria-current="page"]) { color: var(--fg1); }
+/* the guide's bar holds the pages as links: they read as tabs */
+.sg a.sg-tab { text-decoration: none; }
+.sg a.sg-tab[aria-current="page"]:hover { color: var(--fg-inverse); }
+.sg-net { margin-left: auto; font-family: var(--sans); font-size: 12px; font-weight: 500; color: var(--fg2); border: 1px solid var(--border-subtle); border-radius: var(--r-pill); padding: 6px 12px; display: flex; align-items: center; gap: 7px; }
+.sg-net i { width: 7px; height: 7px; border-radius: 50%; background: var(--status-good); }
+/* The network pill is there on a testnet only; the wallets go to the right end on their own where it is not. */
+.sg-tabs + .sg-wallets { margin-left: auto; }
+/* More: the last tab. Its menu opens under its own button (at the right edge of the button on a phone, where the button is the last in the row). */
+.sg-moretab { position: relative; display: inline-flex; }
+.sg-menu.sg-moretab-menu { left: 0; right: auto; top: calc(100% + 6px); width: 230px; }
+.sg-moretab-menu .sg-mi svg { margin: 0; color: var(--muted, var(--fg2)); }
+
+/* The page */
+.sg-main { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 56px 16px 64px; gap: 14px; }
+.sg-card { width: 100%; max-width: 460px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--r-lg); padding: 20px; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; }
+.sg-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 12px; gap: 12px; }
+.sg-head-text { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.sg-eyebrow { font-family: var(--sans); font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--fg2); }
+.sg-eyebrow b { font-weight: 400; color: var(--rome-purple); }
+.sg h1.sg-title { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 26px; line-height: normal; letter-spacing: -0.02em; }
+.sg-icon-btn { flex: none; width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--fg1); display: grid; place-items: center; }
+
+/* The chain marks: the Bridge page's own for Solana, Rome and Ethereum; the registry's AggLayer mark, or the chain's first letter, for the others. The place sets the size. */
+.sg-cm { flex: none; width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center; overflow: hidden; box-sizing: border-box; }
+.sg-cm svg { display: block; }
+.sg-cm.rome { box-shadow: 0 0 0 1.5px var(--mark-0); }
+.sg-cm.agglayer.txt { background: var(--rome-blue); color: var(--rome-dark-purple); font-family: var(--mono); font-size: 11px; font-weight: 500; }
+.sg-cm.agglayer.logo { background: var(--bg-surface); border: 1px solid var(--border-subtle); }
+.sg-cm img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* One side of the bridge: From, To */
+.sg-box { background: var(--bg-page); border: 1px solid var(--border-default); border-radius: var(--r-md); padding: 14px 16px 18px; display: flex; flex-direction: column; gap: 14px; }
+.sg-box.to { padding: 18px 16px 14px; }
+.sg-box.conn { gap: 12px; }
+.sg-box.from.conn { padding-bottom: 16px; }
+.sg-box.to.conn { padding-bottom: 14px; }
+.sg-box:has(input:focus), .sg-box:has(textarea:focus) { border-color: var(--rome-purple); }
+.sg-box-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; position: relative; }
+.sg-box-top .right { display: flex; align-items: center; gap: 10px; min-width: 0; position: relative; }
+.sg-bal { font-family: var(--sans); font-size: 12px; font-weight: 500; color: var(--fg2); white-space: nowrap; }
+.sg-chip { font-family: var(--mono); font-size: 12px; color: var(--fg1); background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--r-pill); padding: 5px 10px; display: flex; align-items: center; gap: 7px; }
+.sg-chip[aria-expanded="true"] { border-color: var(--rome-purple); }
+.sg-chip .w { font-family: var(--sans); font-weight: 500; }
+.sg-chip .sg-cm { width: 16px; height: 16px; margin-left: -4px; font-size: 9px; }
+.sg-chip i { width: 7px; height: 7px; border-radius: 50%; background: var(--status-good); }
+.sg-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.sg-pill { display: flex; align-items: center; gap: 10px; padding: 7px 14px 7px 7px; border: 1px solid var(--border-default); border-radius: var(--r-pill); background: var(--bg-surface); color: var(--fg1); text-align: left; min-width: 0; max-width: 100%; }
+.sg-pill:hover { border-color: var(--rome-purple); }
+.sg-names { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; min-width: 0; }
+.sg-names b { font-size: 15px; font-weight: 600; }
+.sg-names small { font-family: var(--sans); font-size: 12px; color: var(--fg2); white-space: nowrap; }
+/* The pill's Unverified tag is its own line, never inside the clipped symbol: it stays whole at phone width. */
+.sg-pill .sg-names .sg-tag { margin: 3px 0 2px; }
+.sg-pill svg { flex: none; }
+.sg-av { position: relative; flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--mark-1); color: #fff; display: grid; place-items: center; container-type: inline-size; font-family: var(--mono); font-weight: 500; letter-spacing: 0; }
+/* A token's round mark (Parts.tsx TokenMark): a circle, never cropped. Until its logo has loaded, and when it fails, the first letter of the symbol in white on one of six palette colours
+   (m0 to m5 by a stable hash of the symbol; the letter is drawn from data-letter, sized from the circle). A square logo fills the circle; any other shape is drawn whole, contained and centred at 68%. */
+.sg-av.m0 { background: var(--mark-0); }
+.sg-av.m1 { background: var(--mark-1); }
+.sg-av.m2 { background: var(--mark-2); }
+.sg-av.m3 { background: var(--mark-3); }
+.sg-av.m4 { background: var(--mark-4); }
+.sg-av.m5 { background: var(--mark-5); }
+.sg-av[data-letter]::before { content: attr(data-letter); font-size: 46cqw; line-height: 1; }
+.sg-av.logo { background: var(--bg-surface); border: 1px solid var(--border-subtle); box-sizing: border-box; }
+.sg-av img[hidden] { display: none; }
+.sg-av[data-fit="fill"] img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
+.sg-av[data-fit="whole"] img { object-fit: contain; width: 68%; height: 68%; display: block; }
+/* The badge sits out at the mark's corner, so on a 30 to 34 px mark it leaves the four letters of a placeholder (LINK, USDT) uncovered. */
+.sg-badge { box-sizing: content-box; position: absolute; right: -7px; bottom: -7px; width: 13px; height: 13px; border-radius: 50%; border: 2px solid var(--bg-surface); background: var(--bg-surface); display: block; }
+.sg-badge .sg-cm { display: grid; width: 100%; height: 100%; font-size: 7px; }
+/* The figure is as large as its frame lets it (38 px, 32 px on a phone) and shrinks a step at a time, by its character count (--n, set on the frame), down to 18 px; past that it breaks at its decimal point and nowhere else (.sg-whole, .sg-dec). A part that alone is wider than the line (--p, its characters) shrinks the figure a little further, to 11 px at the least, so it is not broken. */
+.sg-amount { --amount-max: 38px; flex: 1; min-width: 0; width: 100%; text-align: right; border: 0; background: transparent; outline: 0; font-family: var(--sans); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; font-size: var(--amount-max); font-size: clamp(18px, calc((100cqw - 6px) / (var(--n, 1) * 0.62)), var(--amount-max)); font-size: max(11px, min(clamp(18px, calc((100cqw - 6px) / (var(--n, 1) * 0.62)), var(--amount-max)), calc((100cqw - 6px) / (var(--p, 1) * 0.62)))); line-height: normal; color: var(--fg1); padding: 0; }
+/* The two parts of a figure with decimals: the whole number, and the point with its decimals. They are whole pieces of a line: when both do not fit, the second goes down, right-aligned, and neither is ever broken (a part wider than the line, which no shrink can fit, is the only thing that breaks, anywhere). */
+.sg-whole, .sg-dec { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
+/* The box you type in lies over the figure that is drawn (.mirror), with its text clear; both keep the design's input metrics: the box runs 4px past its label, a pixel taller, its figure ending 2px further right. */
+span.sg-amount.mirror { width: auto; padding: 1px 2px; margin-right: -4px; color: var(--fg1); }
+textarea.sg-amount { position: absolute; top: 0; bottom: 0; left: 0; right: -4px; width: auto; height: 100%; box-sizing: border-box; padding: 1px 2px; margin: 0; resize: none; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; color: transparent; caret-color: var(--fg1); }
+.sg .sg-amount:focus-visible { outline: 0; }
+.sg-amount::placeholder { color: color-mix(in srgb, var(--fg1) 35%, transparent); opacity: 1; }
+.sg-amount.empty { color: color-mix(in srgb, var(--fg1) 35%, transparent); }
+span.sg-amount.mirror.bad { color: var(--bad); }
+span.sg-amount { display: block; color: var(--fg2); }
+span.sg-amount.empty { color: color-mix(in srgb, var(--fg1) 35%, transparent); }
+/* Its room beside the chip is what the amount needs at its smallest size (0.62 em a character at 18 px): when that does not fit, the amount takes its own full line under the chip, on any width. */
+.sg-amount-label { flex: 1 1 calc(var(--n, 1) * 11.2px + 6px); min-width: 0; text-align: right; display: block; container-type: inline-size; position: relative; }
+.sg-pcts { display: flex; justify-content: flex-end; gap: 6px; }
+.sg-pct { font-family: var(--sans); font-size: 12px; font-weight: 500; padding: 5px 11px; border-radius: var(--r-pill); border: 1px solid var(--border-subtle); background: transparent; color: var(--fg2); }
+.sg-problem { margin: 0; font-size: 12px; color: var(--bad); text-align: right; }
+.sg-step-note { margin: 0; font-size: 12px; color: var(--fg2); text-align: right; line-height: 1.45; }
+.sg-flip { display: flex; justify-content: center; margin: -15px 0; position: relative; z-index: 2; }
+.sg-flip button { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--rome-purple); display: grid; place-items: center; }
+
+/* Route, the button, the lines under the card */
+.sg-route { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border: 1px solid var(--border-subtle); border-radius: var(--r-md); gap: 12px; }
+.sg-route.wait { visibility: hidden; }
+.sg-route .what { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sg-route .mark { width: 20px; height: 20px; border-radius: 50%; background: var(--rome-stone-100); color: var(--rome-dark-purple); display: grid; place-items: center; font-family: var(--sans); font-size: 10px; flex: none; }
+.sg-route .mark.logo { background: var(--bg-surface); border: 1px solid var(--border-subtle); box-sizing: border-box; overflow: hidden; }
+.sg-route .mark img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sg-route b { font-size: 13px; font-weight: 500; }
+.sg-route small { font-family: var(--sans); font-size: 12px; color: var(--fg2); }
+.sg-cta { margin-top: 14px; width: 100%; padding: 17px; border: 0; border-radius: var(--r-pill); background: var(--rome-purple); color: var(--fg-inverse); font-family: var(--sans); font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.sg-cta:hover:not(:disabled) { background: var(--rome-purple-hover); }
+/* A button that cannot be pressed is a neutral, inert one (a plain fill, faint ink), never the loud one at half strength: opacity on purple reads pink in light and purple on purple in dark. */
+.sg-cta:disabled { background: var(--border-subtle); color: var(--fg2); box-shadow: none; }
+.sg-cta svg { flex: none; vertical-align: -3px; }
+.sg-note { margin: 10px 0 0; padding: 10px 14px; border: 1px solid rgb(138 39 64 / 0.35); border-radius: var(--r-md); background: #fbeff1; font-size: 12px; line-height: 1.45; color: var(--bad); overflow-wrap: anywhere; }
+.sg-hint { margin: 12px 0 0; padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: var(--r-md); background: var(--rome-pink); font-size: 13px; line-height: 1.45; color: var(--rome-dark-purple); overflow-wrap: anywhere; }
+.sg-linknote { margin: 10px 0 0; padding: 12px 14px; border: 1px solid var(--border-default); border-radius: var(--r-md); background: var(--bg-surface); font-size: 13px; line-height: 1.45; color: var(--fg1); display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.sg-linknote b { font-weight: 600; }
+.sg-linknote .sg-linkaddr { font-size: 12px; overflow-wrap: anywhere; word-break: break-all; }
+.sg-linknote .sg-ilink { background: none; border: 0; padding: 0; font: inherit; font-size: 13px; cursor: pointer; }
+.sg-under { width: 100%; max-width: 460px; display: flex; justify-content: space-between; align-items: center; padding: 0 8px; box-sizing: border-box; font-size: 13px; color: var(--fg2); gap: 12px; }
+.sg-under .more { font-family: var(--sans); font-size: 12px; font-weight: 500; color: var(--rome-purple); background: transparent; border: 0; display: flex; align-items: center; gap: 4px; flex: none; }
+.sg-facts { width: calc(100% - 16px); max-width: 444px; box-sizing: border-box; border-top: 1px solid var(--border-subtle); margin: 0; font-size: 13px; }
+.sg-facts div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border-subtle); }
+.sg-facts div:last-child { border-bottom: 0; }
+.sg-facts dt { color: var(--fg2); flex: none; }
+.sg-facts dd { margin: 0; font-family: var(--sans); font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+.sg-facts dd.accent { color: var(--rome-purple); }
+.sg-facts dd.txt { font-family: var(--sans); }
+.sg-trust { margin: 6px 0 0; max-width: 460px; text-align: center; font-size: 12px; color: var(--fg2); }
+.sg-trust i { font-style: normal; font-family: var(--serif); color: var(--rome-purple); }
+
+/* The menu on a wallet chip, and the wallet chooser */
+.sg-menu { box-sizing: content-box; position: absolute; right: 0; top: calc(100% + 1px); z-index: 30; width: 236px; max-width: calc(100vw - 46px); background: var(--bg-surface); border: 1px solid var(--border-default); border-radius: var(--r-md); box-shadow: var(--shadow-md); padding: 6px; display: flex; flex-direction: column; }
+.sg-menu-head { padding: 10px 12px; border-bottom: 1px solid var(--border-subtle); margin-bottom: 4px; }
+.sg-menu-head .who { font-family: var(--sans); font-size: 12px; font-weight: 500; color: var(--fg2); }
+.sg-menu-head .addr { font-family: var(--mono); font-size: 12px; margin-top: 4px; }
+.sg .sg-mi { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border: 0; background: transparent; border-radius: var(--r-sm); font-family: var(--sans); font-size: 13px; color: var(--fg1); text-align: left; text-decoration: none; }
+.sg .sg-mi:hover { background: var(--bg-page); }
+.sg .sg-mi.out { color: var(--rome-purple); }
+.sg-dialog .sg-chooser { padding: 16px 24px 22px; display: grid; gap: 10px; }
+.sg-chooser .muted { margin: 0; font-size: 13px; color: var(--fg2); }
+.sg-chooser .error { margin: 0; font-size: 13px; color: var(--bad); }
+.sg-chooser .chooser { display: grid; gap: 12px; }
+.sg-chooser .chooser h3 { margin: 0 0 6px; font-family: var(--sans); font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--fg2); }
+.sg-chooser .chooser ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.sg-chooser .wallet { display: flex; align-items: center; gap: 10px; width: 100%; font: 500 13px var(--sans); text-align: left; background: var(--bg-surface); color: var(--fg1); border: 1px solid var(--border-default); border-radius: var(--r-md); padding: 8px 10px; min-height: 40px; }
+.sg-chooser .wallet:hover { border-color: var(--rome-purple); }
+.sg-chooser .wallet img { border-radius: 50%; }
+.sg-chooser .dot { width: 24px; height: 24px; border-radius: 50%; background: var(--rome-purple); display: inline-block; }
+
+/* The token picker (a dialog over the page) */
+.sg-veil { position: fixed; inset: 0; z-index: 50; background: rgb(20 2 24 / 0.42); display: flex; align-items: flex-start; justify-content: center; padding: 30px 16px; box-sizing: border-box; overflow-y: auto; }
+.sg-dialog:focus-visible { outline: none; }
+.sg-dialog { width: 100%; max-width: 460px; background: var(--bg-surface); border-radius: var(--r-lg); overflow: hidden; display: flex; flex-direction: column; color: var(--fg1); }
+.sg-picker { max-height: min(720px, calc(100dvh - 60px)); overflow-y: auto; }
+.sg-dialog-head { padding: 22px 24px 0; display: flex; justify-content: space-between; align-items: baseline; }
+.sg-dialog-head h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 26px; line-height: normal; letter-spacing: -0.01em; }
+.sg-close { width: 34px; height: 34px; border-radius: 10px; border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--fg2); display: grid; place-items: center; flex: none; }
+.sg-sides { padding: 18px 24px 0; }
+.sg-sides .sg-mono-label { margin-bottom: 10px; }
+.sg-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.sg-tiles.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.sg-tile { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: var(--r-md); border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--fg1); text-align: left; min-width: 0; }
+.sg-tile[aria-pressed="true"] { border: 1.5px solid var(--rome-purple); background: var(--bg-page); padding: 13.5px; }
+.sg-tile .dot { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-family: var(--mono); font-size: 12px; font-weight: 500; color: var(--rome-dark-purple); background: var(--rome-lavender); }
+.sg-tile .sg-cm { width: 34px; height: 34px; font-size: 13px; }
+.sg-tile .t { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+.sg-tile .t b { font-weight: 500; font-size: 15px; }
+.sg-tile .t small { font-size: 12px; color: var(--fg2); overflow-wrap: anywhere; }
+/* Your side with several Rome chains: three tiles in a row are narrow, so a wallet's name keeps its word whole. */
+.sg-tiles.three .sg-tile:not(.sg-chain) { gap: 8px; padding: 12px; }
+.sg-tiles.three .sg-tile:not(.sg-chain) .t small { overflow-wrap: break-word; }
+.sg-chain { flex-direction: column; gap: 8px; padding: 14px 8px; }
+.sg-chain[aria-pressed="true"] { padding: 13.5px 7.5px; }
+.sg-chain .sg-cm { width: 32px; height: 32px; font-size: 13px; }
+.sg-chain .dot { width: 32px; height: 32px; background: var(--rome-blue); font-size: 12px; }
+.sg-chain span.name { font-size: 13px; font-weight: 500; text-align: center; line-height: 1.2; }
+.sg-chain.more { border: 1px dashed var(--border-default); color: var(--fg2); }
+.sg-chain.more .dot { font-weight: 400; box-sizing: content-box; background: transparent; border: 1px dashed var(--border-strong); font-size: 13px; color: var(--fg2); }
+.sg-chain.more span.name { font-size: 12px; font-weight: 400; }
+.sg-chainpick { display: flex; flex-direction: column; }
+.sg-dialog .sg-chain-search { margin: 0 0 6px; padding: 9px 14px; }
+.sg-chainlist { display: flex; flex-direction: column; max-height: min(232px, 34vh); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border-subtle); border-radius: var(--r-md); padding: 4px; background: var(--bg-surface); }
+.sg-picker .sg-chainlist { scrollbar-width: thin; scrollbar-color: var(--border-default) transparent; }
+.sg-crow { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--fg1); text-align: left; width: 100%; min-width: 0; flex: none; }
+.sg-crow:hover { background: var(--bg-page); }
+.sg-crow[aria-selected="true"] { background: var(--bg-page); box-shadow: inset 0 0 0 1.5px var(--rome-purple); }
+.sg-crow .sg-cm { width: 28px; height: 28px; font-size: 12px; }
+.sg-crow .name { font-size: 15px; font-weight: 500; min-width: 0; overflow-wrap: anywhere; line-height: 1.25; }
+.sg-chainlist .sg-empty { margin: 10px; }
+.sg-search { margin: 18px 24px 6px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--border-default); border-radius: var(--r-pill); padding: 11px 16px; background: var(--bg-page); }
+.sg-search:focus-within, .sg-search.on { border: 1.5px solid var(--rome-purple); background: var(--bg-surface); }
+.sg-search svg { flex: none; color: var(--fg2); }
+.sg-search input { border: 0; background: transparent; outline: 0; font-family: var(--sans); font-size: 13px; width: 100%; color: var(--fg1); padding: 1px 2px; min-width: 0; }
+.sg-search input.mono { font-family: var(--mono); font-size: 12px; }
+.sg-search input:focus-visible { outline: 0; }
+.sg-list { padding: 6px 10px; display: flex; flex-direction: column; }
+.sg-picker .sg-list { flex: 1 1 auto; min-height: 9rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border-default) transparent; }
+.sg-trow { position: relative; display: flex; align-items: center; gap: 14px; padding: 11px 14px; border-radius: var(--r-md); border: 0; background: transparent; text-align: left; color: var(--fg1); width: 100%; }
+.sg-trow.picked { background: var(--bg-page); }
+.sg-trow:hover { background: var(--bg-page); }
+.sg-trow .sg-av { width: 36px; height: 36px; }
+.sg-trow .text { flex: 1; display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }
+/* The symbol and its tag (Wormhole copy, Setup begun) sit side by side while there is room; a long balance beside them takes its width first, and the tag then goes under the symbol, whole, never squeezed over the balance. */
+.sg-trow .text b { font-weight: 500; font-size: 15px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.sg-trow .text b .sym { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.sg-tag { font-family: var(--sans); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--fg2); border: 1px solid var(--border-default); border-radius: var(--r-pill); padding: 1px 7px; white-space: nowrap; flex: none; }
+.sg-trow .text small { font-family: var(--sans); font-size: 12px; color: var(--fg2); overflow-wrap: anywhere; }
+.sg-trow .text small a { text-decoration: none; }
+.sg-trow .held { font-family: var(--sans); font-weight: 500; font-variant-numeric: tabular-nums; font-size: 13px; flex: none; white-space: nowrap; text-align: right; }
+.sg-trow .held.user { color: var(--fg2); }
+/* The balance and the star are one item, so they wrap together: the star is never left alone on a line under the logo. */
+.sg-trow .sg-end { flex: none; display: inline-flex; align-items: center; gap: 14px; margin-left: auto; }
+/* A list of rows. The pick button is drawn empty over the whole row, so the row looks as it always did; the controls in it (the explorer link, About, the star, a button) sit above it, each with a 24 px target at least. */
+.sg-trows { list-style: none; margin: 0; padding: 0; }
+.sg-pick { position: absolute; z-index: 1; inset: 0; margin: 0; padding: 0; border: 0; border-radius: var(--r-md); background: transparent; cursor: pointer; }
+.sg-pick:focus-visible { outline: 2px solid var(--rome-purple); outline-offset: -2px; }
+.sg-trow a, .sg-trow button:not(.sg-pick) { position: relative; z-index: 2; }
+.sg-trow .text small a { min-width: 24px; min-height: 24px; justify-content: center; align-items: center; margin: -5px; }
+.sg-trow .text small a { display: inline-flex; vertical-align: -2px; }
+.sg-group { margin: 10px 14px 4px; font-family: var(--sans); font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--fg2); }
+.sg-group.with-clear { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.sg-group .sg-linkbtn { font-family: var(--sans); font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--rome-purple); }
+.sg-star { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; margin: -4px -6px -4px 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--fg2); cursor: pointer; }
+.sg-star:hover { color: var(--rome-purple); background: var(--bg-surface); }
+.sg-star.on { color: var(--rome-purple); }
+.sg-addw { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; padding: 0; border: 0; background: transparent; color: var(--fg2); cursor: pointer; }
+.sg-addw:hover { color: var(--rome-purple); }
+.sg-addw-err { color: var(--fg2); font-size: 12px; }
+.sg-foot { padding: 12px 24px 16px; border-top: 1px solid var(--border-subtle); font-size: 12px; color: var(--fg2); }
+.sg .sg-link { font: inherit; color: var(--rome-purple); background: none; border: 0; padding: 0; text-decoration: underline; }
+.sg-empty { padding: 10px 14px; font-size: 13px; color: var(--fg2); }
+
+/* A token pasted from another chain */
+.sg-found { padding: 8px 24px 0; }
+.sg-found-card { border: 1px solid var(--border-default); border-radius: var(--r-md); overflow: hidden; }
+.sg-found-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 14px 16px; background: var(--bg-surface); }
+.sg-found-top .sg-av { width: 40px; height: 40px; font-size: 11px; }
+.sg-found-top .sg-badge { width: 16px; height: 16px; }
+.sg-found-top .text { flex: 1 1 7.5rem; display: flex; flex-direction: column; line-height: 1.3; min-width: 7.5rem; }
+.sg-found-top .text b { font-weight: 500; font-size: 15px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sg-found-top .text small { font-family: var(--sans); font-size: 12px; color: var(--fg2); overflow-wrap: anywhere; }
+.sg-found-top .text small a { text-decoration: none; }
+/* The short address and its link move to the next line as one piece, never cut in the middle. */
+.sg-found-top .text small .addr { white-space: nowrap; font-family: var(--mono); font-size: 12px; }
+/* A balance that does not fit beside the token takes a line of its own, whole and to the right. */
+.sg-found-top .held { font-family: var(--sans); font-variant-numeric: tabular-nums; font-size: 13px; white-space: nowrap; margin-left: auto; }
+.sg-new { font-family: var(--sans); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--rome-purple); background: var(--rome-pink); border-radius: var(--r-pill); padding: 2px 8px; }
+.sg-found-facts { border-top: 1px solid var(--border-subtle); background: var(--bg-page); padding: 14px 16px; font-size: 13px; }
+.sg-found-facts dl { margin: 0; }
+.sg-found-facts dl div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; }
+.sg-found-facts dl div + div { border-top: 1px solid var(--border-subtle); }
+.sg-found-facts dt { color: var(--fg2); }
+.sg-found-facts dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.sg-found-facts dd.mono { font-family: var(--mono); font-size: 13px; } /* the same 13px as the base .mono */
+.sg-found-facts p { margin: 10px 0 0; color: var(--fg2); line-height: 1.5; }
+.sg-found .sg-cta { margin: 16px 0 20px; padding: 15px; font-size: 15px; }
+.sg-said { padding: 8px 24px 16px; font-size: 13px; color: var(--fg2); }
+
+/* A transfer in flight: "Arriving." */
+.sg-flight { width: 100%; max-width: 460px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--r-lg); padding: 20px 22px; box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; }
+.sg-flight-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.sg-flight-head h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 26px; line-height: normal; letter-spacing: -0.01em; }
+.sg-flight-head span { font-family: var(--sans); font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--fg2); }
+.sg-flight-sum { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--bg-page); border: 1px solid var(--border-default); border-radius: var(--r-md); padding: 12px 14px; flex-wrap: wrap; container-type: inline-size; }
+.sg-flight-sum .what { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.sg-flight-sum .sg-av { font-size: 10px; }
+/* The figure is 26 px and shrinks a step at a time, by its character count (--n), to fit beside the token mark and symbol (about 100 px), down to 15 px; past that it breaks at its decimal point only, both lines at the right (as the To box). */
+.sg-flight-sum .amt { font-family: var(--sans); font-variant-numeric: tabular-nums; letter-spacing: -0.02em; font-size: 26px; font-size: clamp(15px, calc((100cqw - 100px) / (var(--n, 1) * 0.62)), 26px); overflow-wrap: anywhere; text-align: right; }
+.sg-flight-sum .sym { font-size: 13px; color: var(--fg2); }
+.sg-flight .sg-route { margin: -2px 0 0; padding: 0 2px; border: 0; }
+.sg-flight .sg-route .what { gap: 7px; }
+.sg-flight .sg-route .mark { width: 18px; height: 18px; font-size: 9px; }
+.sg-flight .sg-route b { font-size: 13px; }
+.sg-flight .sg-route small { font-size: 12px; }
+.sg-flight .sg-route .sg-mono-label { font-size: 12px; }
+.sg-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.sg-steps li { display: grid; grid-template-columns: 30px 1fr auto; gap: 12px; align-items: center; padding: 7px 0; }
+.sg-steps .n { width: 30px; height: 30px; box-sizing: border-box; border-radius: 50%; display: grid; place-items: center; font-family: var(--serif); font-size: 13px; background: var(--bg-page); color: var(--fg3); border: 1.5px solid var(--rome-stone-100); }
+.sg-steps li.done .n { background: var(--rome-purple); color: var(--fg-inverse); border-color: var(--rome-purple); }
+.sg-steps li.now .n, .sg-steps li.turn .n { border-color: var(--rome-purple); color: var(--rome-purple); background: var(--rome-pink); }
+.sg-steps li.attention .n { border-color: var(--status-warn); color: var(--status-warn); background: var(--bg-surface); }
+.sg-steps .what { font-size: 13px; }
+.sg-steps li.turn .what, .sg-steps li.now .what { font-weight: 500; }
+.sg-steps .when { font-family: var(--sans); font-size: 12px; color: var(--fg2); white-space: nowrap; }
+.sg-steps .when a { text-decoration: none; }
+.sg-steps .when.turn { font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--rome-purple); }
+.sg-steps .when.attention { font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--status-warn); }
+.sg-flight .sg-cta { margin-top: 0; padding: 15px; font-size: 15px; }
+.sg-flight-after { margin: -4px 0 0; text-align: center; font-size: 12px; color: var(--fg2); overflow-wrap: anywhere; }
+.sg-flight-status { margin: 0; font-size: 13px; color: var(--fg2); overflow-wrap: anywhere; }
+.sg-flight-out { display: flex; flex-direction: column; gap: 10px; }
+.sg-flight-out .sg-ghost.wide { margin-top: 0; }
+.sg-flight-line { margin: 0; text-align: center; font-size: 12px; color: var(--fg2); overflow-wrap: anywhere; }
+
+/* Claim, Activity and Add a token */
+.sg-card.wide { max-width: 600px; }
+.sg-card:has(.sg-phead.roomy) { gap: 12px; }
+.sg-phead { display: flex; flex-direction: column; gap: 6px; padding: 2px 4px 10px; }
+.sg-phead.roomy { padding-bottom: 4px; }
+.sg-lede { margin: 2px 0 0; font-size: 13px; color: var(--fg2); }
+.sg-phead.roomy .sg-lede { line-height: 1.5; }
+.sg-partial { margin: 0 4px 6px; font-size: 12px; color: var(--fg2); }
+
+/* The chain marks, the status pills, the time and the bridge tag */
+.sg-glyph { width: 24px; height: 24px; border-radius: 50%; display: inline-grid; flex: none; }
+.sg-glyph .sg-cm { width: 100%; height: 100%; }
+/* A status is a word in sentence case with a coloured dot; only what waits for the person ("Ready to claim") is a filled pill, so the eye finds the actions. */
+.sg-status { font-family: var(--sans); font-size: 12px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; border-radius: var(--r-pill); color: var(--fg2); white-space: nowrap; }
+.sg-status::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.sg-status.good { color: var(--status-good); }
+.sg-status.act { padding: 4px 11px; background: var(--rome-purple); color: var(--fg-inverse); font-weight: 600; }
+.sg-status.act::before { display: none; }
+.sg-status.attn { color: var(--status-warn); }
+.sg-when { font-family: var(--sans); font-size: 12px; color: var(--fg2); white-space: nowrap; display: inline-block; text-align: right; }
+
+/* The rows of Claim and Activity */
+.sg-rows { list-style: none; margin: 0; padding: 0; }
+.sg-rows > li + li { border-top: 1px solid var(--border-subtle); }
+.sg-lrow { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 14px; align-items: start; padding: 14px 4px; box-sizing: border-box; width: 100%; text-align: left; border: 0; background: transparent; color: inherit; font: inherit; }
+.sg-lrow.act { grid-template-columns: 72px minmax(0, 1fr) auto; align-items: center; cursor: pointer; }
+.sg-lrow.act:hover { background: var(--bg-page); }
+.sg-marks { display: flex; align-items: center; gap: 5px; color: var(--fg3); font-size: 12px; }
+.sg-arr { font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; }
+.sg-marks.top { padding-top: 2px; }
+.sg-col { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.sg-amt { font-family: var(--sans); font-variant-numeric: tabular-nums; font-size: 15px; overflow-wrap: anywhere; }
+.sg-sub { font-size: 12px; color: var(--fg2); overflow-wrap: anywhere; }
+.sg-row-err { font-size: 12px; color: var(--bad); overflow-wrap: anywhere; }
+.sg-act { font-size: 13px; padding: 8px 16px; border-radius: var(--r-pill); font-family: var(--sans); max-width: 100%; box-sizing: border-box; text-align: left; overflow-wrap: anywhere; align-self: flex-start; margin-top: 4px; border: 0; background: var(--rome-purple); color: var(--fg-inverse); font-weight: 500; }
+.sg-act:hover:not(:disabled) { background: var(--rome-purple-hover); }
+.sg-act:disabled { opacity: 0.5; }
+.sg-empty-card { width: 100%; max-width: 600px; background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--r-lg); padding: 20px 24px; box-sizing: border-box; }
+.sg-empty-card h2 { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 18px; line-height: normal; }
+.sg-empty-card h2 + p { margin: 4px 0 0; }
+.sg-empty-card p { margin: 0; font-size: 13px; color: var(--fg2); }
+/* The Messages page (every rule below is under .sg-msg or a class only that page has, so the Claim and Activity pages draw as before): the lookup box (the input and its button on one line), the install line and the spacing. */
+.sg-msg-look { display: flex; align-items: center; gap: 10px; }
+.sg-msg-look .sg-search { flex: 1; min-width: 0; margin: 8px 0; }
+.sg .sg-msg-code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; word-break: break-all; color: var(--fg1); }
+.sg-msg > .sg-sub, .sg-msg .sg-sec > .sg-sub { margin: 6px 4px; }
+.sg-msg > .sg-empty-card { margin-top: 14px; max-width: none; }
+.sg-msg .sg-empty-card p + p { margin-top: 8px; }
+.sg .sg-ilink { font: inherit; color: var(--rome-purple); background: none; border: 0; padding: 0; text-decoration: underline; }
+.sg .sg-ilink:hover { color: var(--rome-purple-hover); }
+
+/* Add a token */
+.sg-mint { background: var(--bg-page); border: 1px solid var(--border-default); border-radius: var(--r-md); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.sg-mint.on, .sg-mint:focus-within { border-color: var(--rome-purple); }
+.sg-mint input { box-sizing: border-box; border: 0; background: transparent; outline: 0; font-family: var(--mono); font-size: 12px; width: 100%; color: var(--fg1); padding: 1px 2px; min-width: 0; }
+.sg-mint input::placeholder { color: var(--fg3); opacity: 1; }
+.sg-mint input[aria-invalid="true"] { color: var(--bad); }
+.sg .sg-mint input:focus-visible { outline: 0; }
+.sg-fcard { border: 1px solid var(--border-default); border-radius: var(--r-md); overflow: hidden; }
+.sg-fhead { display: flex; align-items: center; gap: 12px; padding: 14px 16px; }
+.sg-fnames { flex: 1; display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }
+.sg-fnames b { font-weight: 500; font-size: 15px; overflow-wrap: anywhere; }
+.sg-fnames small { font-family: var(--sans); font-size: 12px; color: var(--fg2); overflow-wrap: anywhere; }
+.sg-fnames small a { text-decoration: none; }
+.sg-fnames small .addr { font-family: var(--mono); font-size: 12px; }
+.sg-frows { margin: 0; border-top: 1px solid var(--border-subtle); background: var(--bg-page); padding: 10px 16px; font-size: 13px; }
+.sg-frows div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; }
+.sg-frows div + div { border-top: 1px solid var(--border-subtle); }
+.sg-frows dt { color: var(--fg2); flex: none; }
+.sg-frows dd { margin: 0; font-family: var(--sans); font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+.sg-cost { margin: 0; font-size: 12px; color: var(--fg2); line-height: 1.5; }
+.sg-cta.add { margin-top: 0; max-width: none; }
+.sg-hint { margin: 0; font-size: 13px; color: var(--fg2); }
+.sg-ns { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--r-md); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+.sg-ns p { margin: 0; font-size: 12px; color: var(--fg2); line-height: 1.5; }
+.sg-ns p.bad { color: var(--bad); }
+.sg-ns input { border: 1px solid var(--border-default); border-radius: var(--r-sm); background: var(--bg-page); padding: 9px 12px; font-family: var(--sans); font-size: 13px; color: var(--fg1); outline: 0; min-width: 0; }
+.sg-ns input:focus { border-color: var(--rome-purple); }
+.sg-ns input[aria-invalid="true"] { border-color: var(--bad); }
+.sg-answers { width: 100%; max-width: 460px; display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.sg-ans { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: var(--r-md); padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; overflow-wrap: anywhere; }
+.sg-ans b { font-weight: 500; }
+/* The canvas draws the Bridge it button of an answer smaller, lighter and centred in its row. */
+.sg-ans .sg-act { padding: 7px 14px; font-weight: 400; margin-top: 0; align-self: center; flex-shrink: 0; }
+.sg-ans .by { color: var(--rome-purple); }
+.sg-ans.bad { display: block; border-color: #e3b5cf; background: #fbeef4; color: #7a1f4f; padding: 11px 16px; font-size: 13px; }
+.sg-ans.bad.loose { line-height: 1.5; }
+.sg-ans.quiet { display: block; padding: 11px 16px; font-size: 13px; color: var(--fg2); }
+
+/* Token details: the Verified mark, the way in to About, the About dialog (canvas v18, boards XIV and XV) */
+.sg-ver { font-family: var(--sans); font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--rome-dark-purple); background: var(--rome-blue); border-radius: var(--r-pill); padding: 2px 8px 2px 6px; display: inline-flex; align-items: center; gap: 4px; }
+/* In a list (the picker, the Tokens page) Verified is a small check after the symbol on every width, as on a phone: the word stays for screen readers, and only the exceptions are tagged (Unverified, New to Solana). */
+.sg-trow .sg-ver { position: relative; background: transparent; padding: 0; flex: none; color: var(--rome-purple); }
+.sg-trow .sg-ver .word { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.sg-tp-toggle .sg-ver { position: relative; background: transparent; padding: 0; flex: none; color: var(--rome-purple); }
+.sg-tp-toggle .sg-ver .word { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.sg-trow .sg-end button.sg-info { border: 0; background: transparent; padding: 0; color: var(--rome-purple); display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; flex: none; cursor: pointer; }
+.sg-trow .sg-end button.sg-info:hover { color: var(--rome-purple-hover); }
+.sg-about { padding: 14px 24px 0; }
+.sg-about .sg-cta { margin: 16px 0 20px; padding: 15px; font-size: 15px; }
+.sg-about .sg-fnames b { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.sg-fnames .sg-new { font-size: 12px; }
+.sg-frows dd.txt { font-family: var(--sans); }
+.sg-frows dd.mono { font-family: var(--mono); }
+.sg-about .sg-frows dt { white-space: nowrap; }
+.sg-about .sg-frows dd { font-size: 12px; }
+.sg-about .sg-frows dd.txt { font-size: 13px; }
+.sg-links { border-top: 1px solid var(--border-subtle); padding: 12px 16px 14px; display: flex; flex-direction: column; gap: 8px; }
+.sg-links .sg-mono-label { font-size: 12px; }
+.sg-links .pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.sg a.sg-pilla { font-size: 13px; text-decoration: none; border: 1px solid var(--border-default); border-radius: var(--r-pill); padding: 7px 14px; display: flex; align-items: center; gap: 6px; }
+.sg-pilla .sg-cm { flex: none; }
+
+/* Between a phone and a wide screen the bar (the logo, four tabs with their counts, the network and the wallets) may not fit one row: the pages take a row of their own, as on a phone, so nothing wraps out of the bar and the page never scrolls sideways. */
+@media (min-width: 641px) and (max-width: 899px) {
+  .sg-nav-in { height: auto; gap: 0 12px; }
+  .sg a.sg-brand { height: 60px; }
+  .sg-net { order: 2; }
+  .sg-tabs { order: 3; flex: 1 0 100%; padding-bottom: 10px; flex-wrap: wrap; }
+}
+
+/* Phone: 390 px */
+@media (max-width: 640px) {
+  .sg-nav { padding: 0 16px; background: rgb(251 248 244 / 0.85); }
+  .sg-nav-in { height: auto; padding: 0; gap: 0 6px; }
+  .sg a.sg-brand { gap: 8px; height: 56px; }
+  .sg-brand img { height: 18px; }
+  .sg-brand span { font-size: 19px; }
+  .sg-net { order: 2; font-size: 12px; padding: 5px 10px; gap: 6px; }
+  .sg-net i { width: 6px; height: 6px; }
+  /* One row of four tabs under the brand, spread across the width (the rest is in More; the guide's page is the footer's link). */
+  .sg-tabs { position: relative; order: 3; flex: 1 0 100%; min-width: 0; flex-wrap: nowrap; justify-content: space-between; gap: 2px; padding: 2px 0 8px; }
+  .sg-tab { flex: none; white-space: nowrap; font-size: 13px; padding: 7px 12px; }
+  .sg-menu.sg-moretab-menu { left: auto; right: 0; }
+  .sg-main { padding: 20px 16px 24px; gap: 12px; }
+  .sg-card { padding: 16px; }
+  .sg-head { padding: 0 2px 10px; }
+  .sg-head-text { gap: 5px; }
+  .sg-eyebrow { font-size: 12px; letter-spacing: 0; }
+  .sg h1.sg-title { font-size: 26px; }
+  .sg-icon-btn { width: 36px; height: 36px; }
+  .sg-box { padding: 12px 14px 16px; gap: 12px; }
+  .sg-box.to { padding: 16px 14px 12px; }
+  .sg-box-top .sg-mono-label { font-size: 12px; }
+  /* A long balance goes on its own line over the address, which is never broken. */
+  .sg-box-top .right { flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }
+  .sg-chip { font-size: 12px; }
+  .sg-icon-btn svg { width: 16px; height: 16px; }
+  .sg-flip button svg { width: 15px; height: 15px; }
+  .sg-pill > svg { width: 11px; height: 11px; }
+  .sg-under .more svg { width: 10px; height: 10px; }
+  .sg-row { gap: 10px; }
+  .sg-pill { gap: 9px; padding: 6px 12px 6px 6px; }
+  .sg-av { width: 30px; height: 30px; font-size: 10px; }
+  .sg-badge { width: 12px; height: 12px; font-size: 6.5px; }
+  .sg-names b { font-size: 15px; }
+  .sg-names small { font-size: 12px; }
+  /* A token row on a phone is its logo, its symbol, its balance and its star; under the symbol the name, cut to one short line. The address, where it comes from and the way into About stay on a wide screen. */
+  .sg-trow .text small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+  .sg-trow .text small .rest, .sg-trow .text small a { display: none; }
+  /* On a phone the Verified pill is a small check right after the symbol (the word stays for screen readers), so a row is two lines: the symbol and its check, then the name. The check never leaves the symbol; a tag (Wormhole copy, Setup begun) that does not fit beside the balance goes under the symbol, never over the balance. */
+  /* A balance that does not fit beside the symbol and its tag takes a line of its own under them, whole and to the right (the star goes with it); the name's column is never narrower than its tag. */
+  .sg-trow { flex-wrap: wrap; gap: 4px 10px; }
+  .sg-trow .text { flex: 1 1 7.5rem; min-width: 7.5rem; }
+  .sg-trow .text b { flex-wrap: wrap; gap: 2px 6px; }
+  .sg-trow .text b .sym { gap: 6px; white-space: nowrap; }
+  .sg-trow .text b .sg-tag { white-space: nowrap; }
+  .sg-trow .held { font-size: 12px; }
+  .sg-trow .sg-end { gap: 10px; }
+  .sg-amount { --amount-max: 32px; }
+  .sg-flip { margin: -14px 0; }
+  .sg-flip button { width: 36px; height: 36px; }
+  .sg-route { margin-top: 10px; padding: 9px 12px; }
+  .sg-route .mark { width: 18px; height: 18px; font-size: 9px; }
+  .sg-route .what { gap: 7px; }
+  .sg-route b { font-size: 13px; }
+  .sg-route small { font-size: 12px; }
+  .sg-route .sg-mono-label { font-size: 12px; }
+  .sg-cta { margin-top: 12px; padding: 16px; }
+  .sg-under { padding: 0 6px; font-size: 12px; }
+  .sg-under .more { font-size: 12px; }
+  .sg-facts { width: calc(100% - 12px); }
+  .sg-trust { margin: auto 8px 0; font-size: 12px; line-height: 1.5; }
+  .sg-veil { padding: 16px; }
+  .sg-flight { padding: 16px; }
+  .sg-tiles.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sg-card.wide { padding: 16px; }
+  .sg-phead { padding: 0 2px 8px; gap: 5px; }
+  .sg-lrow, .sg-lrow.act { grid-template-columns: 72px minmax(0, 1fr); gap: 10px; }
+  .sg-mint input { font-size: 12px; }
+  .sg-empty-card { padding: 16px 18px; }
+  .sg-ans { flex-wrap: wrap; }
+}
+
+/* The requester's setup (canvas v18: SetItUp, SetupUnderWay, SetupDone) */
+
+.sg-chip.static { cursor: default; }
+.sg-su-aside { margin-left: auto; margin-right: 12px; font-family: var(--sans); font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--fg2); }
+.sg-su-run { padding: 14px 24px 20px; display: flex; flex-direction: column; gap: 10px; }
+.sg-su-token { flex-wrap: wrap; display: flex; align-items: center; gap: 12px; background: var(--bg-page); border: 1px solid var(--border-default); border-radius: var(--r-md); padding: 10px 14px; }
+.sg-su-token .text { flex: 1 1 160px; display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }
+.sg-su-token .text b { font-weight: 500; font-size: 15px; }
+.sg-su-token .text small { font-family: var(--sans); font-size: 12px; color: var(--fg2); }
+.sg-su-run .sg-steps li { position: relative; }
+.sg-su-run .sg-steps .what { display: flex; flex-direction: column; }
+.sg-su-run .sg-steps .what small { font-family: var(--sans); font-size: 12px; color: var(--fg2); }
+
+.sg-ghost { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font: inherit; font-size: 13px; padding: 9px 16px; border-radius: var(--r-pill); border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--fg1); }
+.sg-ghost:disabled { opacity: 0.5; }
+
+.sg-su-token .sg-chip { margin-left: auto; }
+
+.sg-su-done { padding: 14px 24px 24px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.sg-su-done p { margin: 0; font-size: 15px; color: var(--fg2); line-height: 1.5; text-align: left; align-self: stretch; }
+.sg-su-done .sg-su-line { margin: 0; font-family: var(--serif); font-weight: 400; font-size: 18px; letter-spacing: -0.01em; line-height: 1.2; color: var(--fg1); text-align: center; }
+.sg-su-done .sg-cta { margin: 6px 0 0; }
+.sg-su-done .sg-ghost { width: 100%; padding: 15px; font-size: 15px; box-sizing: border-box; }
+.sg-su-logo { width: 56px; height: 56px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--rome-lavender); }
+.sg-su-logo img { width: 100%; height: 100%; object-fit: cover; }
+.sg-linkbtn { border: 0; background: none; padding: 0; font: inherit; color: var(--rome-purple); text-decoration: underline; cursor: pointer; }
+
+.sg-su-run .sg-steps li + li { border-top: 1px solid var(--border-subtle); }
+.sg-su-run .sg-steps li.now { border-top-color: var(--rome-purple); }
+.sg-su-run .sg-steps .what small.plain { font-family: inherit; font-size: 12px; font-weight: 400; color: var(--fg2); }
+
+.sg-su-run .sg-steps li.next .n { border-style: dashed; border-color: var(--border-strong); }
+.sg-su-run .sg-steps li.next .what > span:first-child { color: var(--fg2); }
+.sg-su-run .sg-steps .what small + small { margin-top: 1px; }
+.sg-su-run .sg-steps .sg-su-act { grid-column: 2 / -1; padding: 2px 0 6px; }
+.sg-su-run .sg-steps .sg-su-act .sg-cta, .sg-su-run .sg-steps .sg-su-act .sg-ghost { width: 100%; margin: 0; padding: 12px; font-size: 13px; box-sizing: border-box; }
+.sg-su-progress { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: var(--r-md); background: var(--rome-pink); color: var(--rome-purple); font-family: var(--sans); font-size: 13px; line-height: 1.35; }
+.sg-su-progress .msg { flex: 1 1 auto; min-width: 0; }
+.sg-su-elapsed { font-family: var(--sans); font-variant-numeric: tabular-nums; font-size: 12px; letter-spacing: 0; white-space: nowrap; }
+.sg-spinner { flex: none; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--rome-purple); border-right-color: transparent; animation: sg-spin 0.9s linear infinite; }
+@keyframes sg-spin { to { transform: rotate(360deg); } }
+.sg-wait { display: flex; flex-direction: column; gap: 8px; }
+.sg-wait .sg-flight-after { margin: 0; }
+.sg-bar { height: 4px; border-radius: 2px; background: var(--rome-stone-100); overflow: hidden; }
+.sg-bar i { display: block; height: 100%; width: 0; border-radius: 2px; background: var(--rome-purple); transition: width 1s linear; }
+@media (prefers-reduced-motion: reduce) { .sg-bar i { transition: none; } }
+.sg-bar.moving i { width: 35%; animation: sg-slide 1.6s ease-in-out infinite alternate; }
+@keyframes sg-slide { from { margin-left: 0; } to { margin-left: 65%; } }
+@media (prefers-reduced-motion: reduce) { .sg-bar.moving i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sg-spinner { animation-duration: 3s; } }
+
+/* Add a token: the two tabs and the tab for a token on a Rome chain */
+
+.sg-rt-chains { display: flex; flex-direction: column; gap: 8px; }
+.sg-mytokens { display: flex; flex-direction: column; gap: 8px; }
+.sg-trow > .sg-ghost.sg-small { flex: none; }
+.sg-rt-search { margin: 0; }
+.sg-rt-line { margin: 0; padding: 10px 14px; border: 1px solid var(--border-subtle); border-radius: var(--r-md); background: var(--bg-page); font-size: 13px; line-height: 1.5; color: var(--fg2); overflow-wrap: anywhere; }
+.sg-rt-line.bad { border-color: #e3b5cf; background: #fbeef4; color: #7a1f4f; }
+.sg-rt-list { padding: 0; }
+.sg-rt-list .sg-trow { padding: 10px 6px; }
+
+.sg-ghost.wide { width: 100%; box-sizing: border-box; padding: 13px; font-size: 13px; margin-top: 8px; }
+.sg-rt-card { padding: 0; }
+.sg-rt-card .sg-cta { margin: 16px 0 0; padding: 15px; font-size: 15px; }
+.sg-payer { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.sg-payopt { text-align: left; padding: 11px 12px; border-radius: var(--r-md); border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--fg1); min-width: 0; }
+.sg-payopt[aria-pressed="true"] { border: 1.5px solid var(--rome-purple); padding: 10.5px 11.5px; background: var(--bg-page); }
+.sg-payopt .t { display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }
+.sg-payopt .t b { font-weight: 500; font-size: 13px; }
+.sg-payopt .t small { font-size: 12px; color: var(--fg2); overflow-wrap: anywhere; }
+/* Where a token that has landed on a Rome chain is, under its Claim row, its Activity row and in the arriving view, with the way to make it bridgeable to Solana. */
+.sg-onrome { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 2px 4px 14px 90px; }
+.sg-flight .sg-onrome { padding: 14px 0 0; }
+.sg-col > .sg-onrome { padding: 6px 0 0; }
+.sg-onrome .sg-sub b { font-weight: 500; color: var(--fg1); }
+.sg-onrome-addr { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg2); min-width: 0; }
+.sg-onrome-addr .mono { font-family: var(--mono); font-size: 12px; color: var(--fg1); overflow-wrap: anywhere; }
+.sg-onrome-addr a, .sg-copy { display: inline-grid; place-items: center; color: var(--rome-purple); background: transparent; border: 0; padding: 2px; font-family: var(--mono); font-size: 12px; line-height: 1; }
+.sg-copy:hover, .sg-onrome-addr a:hover { color: var(--rome-purple-hover); }
+.sg-onrome .sg-act { margin-top: 2px; }
+@media (max-width: 640px) {
+  .sg-onrome { padding-left: 4px; }
+}
+
+/* Add a token on a desktop screen (1024 px and wider): two columns as wide as the header's content. On the left the tabs, the search and paste boxes and the lists, the full height of the page; on the right the panel of the
+   token picked, which stays in view while the list scrolls. Below 1024 px the page is one column, as it was. */
+.sg-two { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.sg-pane-hint { margin: 0; padding: 10px 14px; border: 1px solid var(--border-subtle); border-radius: var(--r-md); background: var(--bg-page); font-size: 13px; line-height: 1.5; color: var(--fg2); }
+.sg-pane .sg-answers { max-width: none; margin-top: 8px; }
+.sg-pane .sg-dialog.sg-inline { max-width: none; }
+@media (min-width: 1024px) {
+  .sg-two { display: grid; grid-template-columns: minmax(0, 460px) minmax(0, 1fr); gap: 20px; align-items: start; max-width: 1120px; }
+  .sg-two > .sg-card { max-width: none; }
+  .sg-pane { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+  .sg-pane.run { padding: 0; }
+  .sg-pane .sg-found { padding: 0; }
+  .sg-pane .sg-found .sg-cta { margin: 16px 0 0; }
+  .sg-pane .sg-dialog.sg-inline { border-radius: var(--r-lg); }
+}
+
+/* Add a token as one box: the short card, the cost figure with its split, the logo slot, the progress and Done. */
+.sg-fig { font-family: var(--sans); font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 500; }
+.sg-fig small { font-size: 12px; font-weight: 400; color: var(--fg2); }
+.sg-slot { display: inline-flex; align-items: center; gap: 8px; }
+.sg-opt { font-size: 12px; color: var(--fg2); }
+.sg-slot-hint { display: block; margin-top: 4px; font-size: 12px; color: var(--fg2); }
+.sg-su-addlogo { margin-top: 12px; }
+.sg-su-addlogo-img { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; }
+.sg-ghost.sg-small { padding: 6px 12px; }
+.sg-short .sg-found-card { overflow: visible; }
+.sg-short .sg-found-top { border-radius: var(--r-md) var(--r-md) 0 0; }
+.sg-short .sg-found-facts { border-radius: 0 0 var(--r-md) var(--r-md); }
+.sg-short .sg-found-facts dl div { align-items: center; }
+.sg-short .sg-found-facts dd { min-width: 0; }
+.sg-found-top .text small.sg-addr { display: flex; align-items: center; gap: 4px; }
+.sg-pay { margin-top: 10px; }
+.sg-pay .sg-payopt .t small { white-space: normal; }
+.sg-warn { margin: 10px 0 0; font-size: 13px; line-height: 1.45; color: var(--status-warn); }
+.sg-warn.bad { color: var(--bad); }
+.sg-plain { margin: 0; padding: 8px 4px; font-size: 13px; line-height: 1.5; color: var(--fg2); }
+.sg-box-list { padding: 6px 0; }
+.sg-cta:disabled { cursor: not-allowed; }
+.sg-back { align-self: flex-start; margin: 0 0 4px; }
+.sg-clear { width: 24px; height: 24px; }
+.sg-done-links { display: flex; justify-content: space-between; gap: 12px; align-self: stretch; font-size: 12px; color: var(--fg2); font-family: var(--sans); font-variant-numeric: tabular-nums; }
+.sg-done-links a { color: inherit; text-decoration: none; }
+.sg-done-actions { display: flex; flex-direction: column; gap: 8px; align-self: stretch; }
+.sg-done-actions .sg-cta { margin: 0; }
+.sg-su-logorow { align-self: stretch; margin: 0; font-size: 13px; }
+.sg-su-logorow div { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; }
+.sg-su-logorow dt { color: var(--fg2); }
+.sg-su-logorow dd { margin: 0; text-align: right; }
+@media (max-width: 1023px) {
+  .sg-done-links { flex-direction: column; gap: 4px; }
+  .sg-su-aside { white-space: nowrap; }
+}
+
+/* The tooltip (Tip.tsx): a note on a figure. Dotted cue under a figure that carries one; the bubble is at most 260 px, or 80% of the screen when that is narrower, and is aligned to the side its figure sits on. */
+.tip { position: relative; display: inline-flex; max-width: 100%; }
+.tip-block { display: flex; }
+.tip-cue > :first-child { text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: color-mix(in srgb, currentColor 38%, transparent); }
+.tip-bubble { position: absolute; z-index: 60; bottom: calc(100% + 8px); width: max-content; max-width: min(260px, 80vw); padding: 8px 11px; border-radius: 9px; background: var(--rome-dark-purple); border: 1px solid var(--border-strong); color: var(--fg-inverse); font-family: var(--sans); font-size: 13px; font-weight: 400; line-height: 1.45; letter-spacing: 0; text-transform: none; white-space: pre-line; text-align: left; box-shadow: var(--shadow-md); pointer-events: none; overflow-wrap: anywhere; }
+/* The figure's two parts are inline blocks (they break only at the point), which the wrapper's underline does not reach: the cue is drawn on them too. */
+.tip-cue > :first-child .sg-whole, .tip-cue > :first-child .sg-dec { text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: color-mix(in srgb, currentColor 38%, transparent); }
+.tip-center { left: 50%; transform: translateX(-50%); }
+.tip-start { left: 0; }
+.tip-end { right: 0; }
+.tip-below .tip-bubble { bottom: auto; top: calc(100% + 8px); }
+
+/* The page's own class carried to a dialog drawn into document.body (Dialog.tsx): it brings the variables and takes no room of its own. */
+.sg.sg-portal { display: contents; min-height: 0; background: none; }
+
+/* The picker's quick picks (the guide's picker): favorites and the last tokens picked as chips over the list, and the x in the search box. */
+.sg-quicks { margin: 0 24px 4px; display: grid; gap: 10px; }
+.sg-quick .sg-qhead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 6px 2px 6px; }
+.sg-chips { display: flex; flex-wrap: wrap; gap: 8px; max-height: 84px; overflow-y: auto; padding: 1px; margin-top: 8px; }
+.sg-quick .sg-qhead + .sg-chips { margin-top: 0; }
+.sg-tchip { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: 4px 12px 4px 5px; border-radius: var(--r-pill); border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--fg1); font: 500 13px var(--sans); white-space: nowrap; }
+.sg-tchip:hover { border-color: var(--rome-purple); }
+.sg-tchip .sg-av { width: 22px; height: 22px; font-size: 8px; }
+.sg-search .sg-clear { margin-right: -6px; }
+
+/* The error pages (app/Oops.tsx): the mark, one line and one button. */
+.sg-oops { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.sg-oops .sg-cta { display: block; width: auto; margin: 0; padding: 14px 28px; text-align: center; text-decoration: none; box-sizing: border-box; }
+
+/* The logo's file input is out of sight but in the tab order (it is not `hidden`): its label shows the focus. */
+.sg-slot label { position: relative; }
+.sg-slot label:focus-within { outline: 2px solid var(--rome-purple); outline-offset: 2px; }
+
+/* A phone zooms the page when a field under 16 px takes the focus: its fields are 16 px. */
+@media (max-width: 640px) {
+  .sg .sg-search input, .sg .sg-search input.mono, .sg .sg-mint input, .sg .sg-ns input { font-size: 16px; }
+}
+
+/* Forced colours (Windows high contrast) take every background away: what marks a button, the current page and the chosen row is then an outline. */
+@media (forced-colors: active) {
+  .sg-cta { border: 2px solid ButtonText; }
+  .sg-cta:disabled { border-color: GrayText; }
+  .sg-tab[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .sg-trow.picked { outline: 2px solid Highlight; outline-offset: -2px; }
+  .sg-payopt[aria-pressed="true"], .sg-tile[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
+/* Unverified tokens */
+.sg-tag.unv { color: var(--status-warn); border-color: currentColor; }
+.sg .sg-lookalike { color: var(--status-warn); font-size: 12px; line-height: 1.35; }
+.sg-trow .text small.sg-lookalike { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+.sg-amt .sg-tag { margin-left: 8px; vertical-align: middle; }
+.sg-empty-card .sg-other { margin-top: 6px; }
+.sg-more { margin: 10px 4px 0; display: flex; flex-direction: column; gap: 8px; }
+
+/* The Tokens tab: a search box, the verified filter, and a list whose rows open to the token's address on each chain. */
+.sg-tp .sg-search { margin: 4px 0 0; }
+.sg-tp-only { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; font-size: 13px; color: var(--fg2); align-self: flex-start; cursor: pointer; }
+.sg-tp-only input { width: 18px; height: 18px; margin: 0; accent-color: var(--rome-purple); }
+.sg-tp-list { list-style: none; margin: 6px 0 0; padding: 0; }
+.sg-tp-row + .sg-tp-row { border-top: 1px solid var(--border-subtle); }
+.sg-tp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 0; }
+.sg-tp-toggle { flex: 1 1 220px; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 14px; padding: 4px 6px; border: 0; border-radius: var(--r-md); background: transparent; color: var(--fg1); text-align: left; font: inherit; cursor: pointer; }
+.sg-tp-toggle:hover { background: var(--bg-page); }
+.sg-tp-toggle:focus-visible { outline: 2px solid var(--rome-purple); outline-offset: -2px; }
+.sg-tp-toggle .sg-av { width: 36px; height: 36px; }
+.sg-tp-toggle .text { flex: 1; display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }
+.sg-tp-toggle .text b { font-weight: 500; font-size: 15px; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.sg-tp-toggle .text b .sym { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.sg-tp-toggle .text small { font-family: var(--sans); font-size: 12px; color: var(--fg2); overflow-wrap: anywhere; }
+.sg-tp-toggle .text small.sg-lookalike { white-space: normal; overflow-wrap: anywhere; }
+.sg-tp-chev { flex: none; display: inline-flex; color: var(--fg2); }
+.sg-tp-acts { flex: none; display: inline-flex; align-items: center; gap: 12px; margin-left: auto; }
+.sg-tp-acts .sg-act { margin-top: 0; min-height: 32px; }
+.sg-tp-addrs { padding: 0 6px 12px 62px; }
+.sg-tp-addrs ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sg-tp-addr { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 28px; font-size: 12px; }
+.sg-tp-chain { color: var(--fg1); min-width: 0; overflow-wrap: anywhere; }
+.sg-tp-at { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; min-width: 0; }
+.sg-tp-at .mono { font-family: var(--mono); font-size: 12px; color: var(--fg1); }
+.sg-tp-at .sg-copy, .sg-tp-at a { min-width: 24px; min-height: 24px; display: inline-grid; place-items: center; }
+.sg-tp-notice { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--status-warn) 40%, transparent); border-radius: var(--r-md); background: var(--bg-page); font-size: 13px; line-height: 1.45; color: var(--fg2); }
+.sg-tp-glyph { flex: none; display: inline-grid; place-items: center; margin-top: 1px; color: var(--status-warn); }
+.sg-tp-nbody { display: flex; flex-direction: column; gap: 4px; min-width: 0; align-items: flex-start; }
+.sg-tp-nbody b { color: var(--fg1); font-weight: 600; overflow-wrap: anywhere; }
+.sg-tp-why { color: var(--fg2); overflow-wrap: anywhere; }
+.sg-tp-naddr { margin-left: 0; }
+.sg-tp-more { margin: 8px 0 0; font-size: 13px; color: var(--fg2); }
+.sg-tp .sg-ilink { min-height: 24px; padding: 0 4px; }
+@media (max-width: 640px) {
+  .sg-tp-acts { margin-left: 56px; }
+  .sg-tp-addrs { padding-left: 6px; }
+  .sg-tp-at { margin-left: 0; }
+}
+
+/* UI quick wins */
+
+/* One list width for every page that is a list: Claim, Activity, Tokens and Add a token share the axis (the Bridge card stays the swap form's narrower one). */
+.sg-card.wide, .sg-empty-card, .sg-two > .sg-card.sg-left { max-width: 560px; }
+/* An empty list is the page card's own content, under its header, not a second card. */
+.sg-card > .sg-empty-card { border: 0; background: transparent; padding: 4px 4px 8px; border-radius: 0; }
+.sg-card > .sg-empty-card .sg-cta { margin-top: 12px; }/* Add a token before a token is chosen is the one column; the token's pane comes in beside it. */
+@media (min-width: 1024px) {
+  .sg-two { grid-template-columns: minmax(0, 560px) minmax(0, 1fr); }
+  .sg-two.solo { display: flex; max-width: 560px; }
+}
+.sg-two.solo { align-items: stretch; }
+
+/* The loading state of the card: placeholders for the token pills and the route, never a "?" mark or a wrong chain name. */
+.sg-pill.skeleton { cursor: default; border-color: var(--border-subtle); }
+.sg-pill.skeleton:hover { border-color: var(--border-subtle); }
+.sg-pill.skeleton .sg-av, .sg-pill.skeleton .sg-names b, .sg-pill.skeleton .sg-names small, .sg-route.wait .mark, .sg-route.wait b { background: var(--border-default); border-radius: 6px; color: transparent; animation: sg-shimmer 1.4s ease-in-out infinite; }
+.sg-pill.skeleton .sg-av { border-radius: 50%; border: 0; }
+.sg-pill.skeleton .sg-names { gap: 4px; min-width: 76px; }
+.sg-pill.skeleton .sg-names b { font-size: 12px; width: 60px; }
+.sg-pill.skeleton .sg-names small { font-size: 12px; width: 80px; }
+.sg-route.wait { visibility: visible; }
+.sg-route.wait .mark { border-radius: 50%; }
+.sg-route.wait b { display: inline-block; width: 96px; }
+@keyframes sg-shimmer { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sg-pill.skeleton .sg-av, .sg-pill.skeleton .sg-names b, .sg-pill.skeleton .sg-names small, .sg-route.wait .mark, .sg-route.wait b { animation: none; } }
+
+/* The clock in the Bridge header is there only while a transfer is under way, with how many. */
+.sg-icon-btn.pending { width: auto; min-width: 40px; padding: 0 12px; border-radius: var(--r-pill); display: inline-flex; align-items: center; gap: 6px; font-family: var(--sans); font-size: 13px; font-weight: 600; }
+.sg-icon-btn.pending .n { font-variant-numeric: tabular-nums; }
+
+/* The two-steps line over the button, and the "Use max" link under a box. */
+.sg-steps-line { margin: 12px 0 -2px; text-align: center; font-size: 12px; color: var(--fg2); overflow-wrap: anywhere; }
+.sg-usemax { margin: 0; text-align: right; font-size: 12px; }
+.sg-usemax .sg-ilink { font-size: 12px; }
+
+/* The Tokens page: the chains a token is on as a stack of small marks, and a ghost Bridge button instead of a primary on every row. */
+.sg-tp-route { display: flex; align-items: center; margin-top: 2px; }
+.sg-tp-stack { display: inline-flex; align-items: center; font-family: var(--sans); font-size: 12px; color: var(--fg2); }
+.sg-tp-stack .sg-cm { width: 16px; height: 16px; font-size: 8px; border: 2px solid var(--bg-surface); box-sizing: content-box; }
+.sg-tp-stack .sg-cm + .sg-cm { margin-left: -6px; }
+.sg-tp-stack .sg-cm.rome { box-shadow: none; border-color: var(--mark-0); }
+.sg-tp-stack .more { margin-left: 6px; font-weight: 500; }
+.sg-tp-acts .sg-tp-bridge { min-height: 32px; gap: 5px; }
+
+/* The arrived view: how long it took, the token in the wallet, the way back and the explorer. */
+.sg-arrived { display: flex; flex-direction: column; gap: 8px; }
+.sg-arrived .sg-ghost { margin-top: 0; }
+.sg-took { color: var(--status-good); font-weight: 500; }
+.sg a.sg-ghost { text-decoration: none; color: var(--fg1); }
+
+/* The Arrived card's actions (the arrivedActions switch): Add to wallet, then one quiet row (Another wallet, Copy address, Token, Transaction) that wraps on a phone. Rome's tokens and the ghost button only. */
+.sg-arrived-acts { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.sg-arrived-acts .sg-ghost.sg-addtoken { gap: 8px; }
+.sg-acts-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 2px 14px; min-width: 0; }
+.sg-quiet { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 2px 0; border: 0; background: transparent; font: inherit; font-size: 13px; color: var(--rome-purple); cursor: pointer; text-decoration: none; }
+.sg-quiet:hover:not(:disabled) { color: var(--rome-purple-hover); }
+.sg-quiet:disabled { opacity: 0.5; cursor: default; }
+.sg-acts-menu { position: relative; display: inline-flex; }
+.sg-acts-menu .sg-menu { left: 0; right: auto; top: calc(100% + 4px); width: 220px; text-align: left; }
+.sg-mi-wallet { display: inline-flex; align-items: center; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
+.sg-added { display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: var(--status-good); }
+@media (max-width: 640px) {
+  .sg-acts-row { gap: 2px 16px; }
+  .sg-acts-menu .sg-menu { width: min(240px, calc(100vw - 64px)); }
+}
+
+/* Phone layout (redesign). Max sits on the From label row beside the balance, at every width: the 25% and 50% shares stay on a wide screen and are left out on a phone. */
+.sg-max { font-family: var(--sans); font-size: 12px; font-weight: 600; line-height: 1.3; padding: 2px 9px; border-radius: var(--r-pill); background: transparent; color: var(--rome-purple); border: 1px solid var(--rome-purple); }
+/* The footer: the guide, the Terms of Use and the Risk Notice on every screen. */
+.sg-pagefoot { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 20px; padding: 4px 16px 28px; font: 500 13px var(--sans); color: var(--fg2); }
+.sg-pagefoot a { text-decoration: underline; color: inherit; }
+
+/* A row of Activity or Claim has two lines (about 67 px): the amount (the tag, the status) and the route with how long ago. What else a row says is under both. */
+.sg-lrow.two { display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 12px 4px; text-align: left; }
+.sg-rows > li { border-top: 1px solid var(--border-subtle); }
+.two .l1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.two .sg-amt { font-family: var(--sans); font-weight: 700; font-size: 15px; line-height: 1.2; letter-spacing: -0.01em; color: var(--fg1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.two .sg-tag { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin: 0; font-size: 12px; font-weight: 500; letter-spacing: 0; text-transform: none; padding: 1px 8px; }
+.two .sg-status { margin-left: auto; flex: none; font-size: 13px; font-weight: 600; padding: 0; }
+.two .sg-status.act { padding: 3px 11px; }
+.two .l2 { display: flex; align-items: center; gap: 5px; min-width: 0; font-size: 13px; color: var(--fg2); }
+.two .tip-block { min-width: 0; }
+.two .sg-glyph { width: 18px; height: 18px; }
+.two .l2 .sg-arr { color: var(--fg3); }
+.two .l2 .nm { flex: none; white-space: nowrap; }
+.two .l2 .nm.to { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.two .sg-when { flex: none; margin-left: 3px; font-size: 13px; text-align: left; }
+.two .more { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+.two .more:empty { display: none; }
+/* The Claim row: the button is at the right of the two lines. */
+.sg-lrow.two.claim { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 6px; align-items: start; }
+.sg-lrow.two.claim > .l1 { grid-column: 1; grid-row: 1; }
+.sg-lrow.two.claim > .l2, .sg-lrow.two.claim > .tip { grid-column: 1; grid-row: 2; }
+.sg-lrow.two.claim > .sg-actcell { grid-column: 2; grid-row: 1 / 3; align-self: center; }
+.sg-lrow.two.claim > .more { grid-column: 1 / -1; }
+.sg-actcell .sg-act { margin-top: 0; align-self: auto; }
+
+.sg-connect { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font: 600 13px var(--sans); color: var(--ink, var(--fg1)); background: var(--btn2-bg, var(--bg-surface)); border: 1px solid var(--btn2-edge, var(--border-default)); border-radius: 999px; padding: 7px 14px; cursor: pointer; }
+.sg-rcv { display: inline-flex; align-items: center; gap: 5px; font: 500 12px var(--mono); color: var(--fg2); white-space: nowrap; min-width: 0; }
+/* The Activity filter bar (activityFilters): three chips above the list, a small menu under each; on a phone the chips share one row (a third each, the value cut with an ellipsis) and a menu opens the card's width under the bar. */
+.sg-fbar { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 4px 10px; }
+.sg-fwrap { position: relative; min-width: 0; }
+.sg-fchip { cursor: pointer; max-width: 100%; }
+.sg-fchip .k { font-family: var(--sans); font-weight: 500; color: var(--fg2); }
+.sg-fchip .v { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-family: var(--sans); color: var(--fg1); }
+.sg-fchip .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sg-fchip .sg-cm, .sg-fchip .sg-av { flex: none; width: 16px; height: 16px; margin-left: 0; font-size: 9px; }
+.sg-fchip > svg { flex: none; color: var(--fg2); }
+.sg-fmenu.sg-menu { left: 0; right: auto; top: calc(100% + 6px); width: 260px; max-height: 340px; overflow-y: auto; }
+.sg-fmenu .sg-mi { width: 100%; box-sizing: border-box; cursor: pointer; text-align: left; }
+.sg-fmenu .sg-mi svg { flex: none; color: var(--rome-purple); }
+.sg-fmenu .sg-mi-wallet { gap: 8px; }
+.sg-fmenu .sg-mi-wallet small { color: var(--fg2); font-size: 12px; }
+.sg-fmenu .sg-mi-wallet:has(.sg-lookalike) { flex-wrap: wrap; }
+.sg-fmenu .sg-mi-wallet .sg-lookalike { flex-basis: 100%; }
+.sg-fmenu .sg-cm { flex: none; width: 18px; height: 18px; font-size: 10px; }
+.sg-fmenu .sg-av { flex: none; width: 20px; height: 20px; font-size: 10px; }
+.sg-fsearch { display: flex; align-items: center; gap: 8px; margin: 2px 2px 6px; padding: 8px 10px; border: 1px solid var(--border-default); border-radius: var(--r-pill); background: var(--bg-page); color: var(--fg2); }
+.sg-fsearch:focus-within { border-color: var(--rome-purple); background: var(--bg-surface); }
+.sg-fsearch input { flex: 1; min-width: 0; border: 0; background: transparent; outline: 0; font: 13px var(--sans); color: var(--fg1); }
+.sg-fnarrow { margin: 4px 12px 6px; font-size: 12px; color: var(--fg2); }
+.sg-fclear.sg-ilink { margin-left: auto; font-size: 12px; cursor: pointer; }
+.sg-fnone { margin: 4px 4px 0; font-size: 13px; color: var(--fg2); }
+@media (max-width: 640px) {
+  .sg-fbar { gap: 6px; margin: 0 2px 10px; }
+  .sg-fwrap { position: static; flex: 1 1 0; }
+  .sg-fchip { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; row-gap: 2px; width: 100%; padding: 6px 10px; border-radius: var(--r-md); }
+  .sg-fchip .k { grid-column: 1; grid-row: 1; font-size: 12px; }
+  .sg-fchip > svg { grid-column: 2; grid-row: 1; }
+  .sg-fchip .v { grid-column: 1 / -1; grid-row: 2; }
+  .sg-fmenu.sg-menu { left: 0; right: 0; width: auto; max-width: none; box-sizing: border-box; max-height: 320px; }
+  .sg-fsearch input { font-size: 16px; }
+  .sg-fclear.sg-ilink { flex-basis: 100%; text-align: right; margin-left: 0; }
+}
+
+@media (max-width: 640px) {
+  /* The amount and the token pill share one row; the balance and Max are on the label row. The To label row names the wallet that receives (the bar's chips are marks there). */
+  .sg-box, .sg-box.to, .sg-box.conn, .sg-box.from.conn, .sg-box.to.conn { padding: 11px 14px 12px; gap: 8px; }
+  .sg-box .sg-row { flex-wrap: nowrap; gap: 10px; }
+  .sg-box .sg-amount-label { flex: 1 1 0; min-width: 0; }
+  .sg-box-top .right { gap: 8px; }
+  .sg-pcts { display: none; }
+  .sg-connect { padding: 5px 10px; font-size: 13px; gap: 6px; }
+  /* A long figure stays on one line: the pill is one width, its chain line ends in an ellipsis, and the figure shrinks to the room left. */
+  .sg-box .sg-pill { flex: none; width: 160px; max-width: 160px; box-sizing: border-box; gap: 8px; padding: 5px 11px 5px 5px; }
+  .sg-pill .sg-names { min-width: 0; flex: 1 1 auto; overflow: hidden; }
+  .sg-pill .sg-names b, .sg-pill .sg-names small { display: block; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sg-box .sg-amount, .sg-box .sg-amount span, .sg-box textarea.sg-amount { white-space: nowrap; overflow-wrap: normal; }
+  .sg-box .sg-amount { font-size: clamp(14px, calc((100cqw - 6px) / (var(--n, 1) * 0.62)), var(--amount-max)); }
+  .sg-flip { margin: -13px 0; }
+  /* The Claim row's button goes under its two lines. */
+  .sg-lrow.two.claim > .sg-actcell { grid-column: 1 / -1; grid-row: 3; align-self: start; }
+}
+
+/* Redesign: the wallets are in the top bar. One Connect opens the one chooser; connected, two chips (Solana first); one side only, an add-chip for the other. The boxes keep only the balance. */
+.sg-wallets { display: flex; align-items: center; gap: 8px; position: relative; order: 2; flex: none; }
+/* The chips are marks at every width (the wallet is named by the chip's label, its tooltip and its menu). */
+.sg-wallets .sg-chip { padding: 5px 8px 5px 5px; white-space: nowrap; flex: none; gap: 5px; cursor: pointer; }
+.sg-wallets .sg-chip .addr { display: none; }
+.sg-wallets .sg-chip .sg-cm { margin-left: 0; }
+.sg-wallets .sg-chip.add { display: none; border-style: dashed; }
+.sg-wallets .sg-chip .plus { font: 600 13px var(--sans); color: var(--fg2); margin-left: 2px; }
+.sg-add { display: inline-flex; align-items: center; }
+.sg-connect svg { color: var(--bridge, var(--rome-purple)); }
+.sg-connect.solid { background: var(--btn, var(--rome-purple)); color: var(--on-btn, #fff); border-color: transparent; }
+.sg-connect.solid svg { color: inherit; }
+.sg-wallets .sg-menu { width: 240px; z-index: 40; text-align: left; }
+/* The connected wallet's own icon (or the generic wallet glyph); never a chain mark. */
+.sg-wm { flex: none; width: 16px; height: 16px; border-radius: 4px; display: inline-grid; place-items: center; overflow: hidden; color: var(--fg2); }
+.sg-wm img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.sg-wm.glyph svg { width: 100%; height: 100%; }
+.sg-menu-head .sg-wm { width: 24px; height: 24px; border-radius: 6px; }
+.sg-who { display: flex; align-items: center; gap: 10px; }
+.sg-who .t { display: grid; gap: 2px; min-width: 0; }
+.sg-who .who { font: 600 13px var(--sans); color: var(--fg1); }
+.sg-who .addr { font: 12px var(--mono); color: var(--fg2); margin: 0; }
+/* the bar keeps the width of the other pages (1120): from 900 px the logo, four tabs, the network and two chips (or one chip and a Connect) stay on one row; below that the pages have a row of their own */
+@media (min-width: 900px) {
+  .sg-nav-in { flex-wrap: nowrap; gap: 12px; }
+  .sg-tabs { gap: 0; flex: none; }
+  .sg-tab { padding: 8px 9px; white-space: nowrap; }
+  .sg-net { padding: 5px 10px; }
+}
+@media (max-width: 800px) {
+  .sg-wallets { gap: 6px; }
+  .sg-wallets .sg-connect.dt { display: none; }
+  .sg-wallets .sg-chip.add { display: inline-flex; }
+}
+/* Narrow phones (360 px and the like): logo, network and the wallets stay on one row in every state. */
+@media (max-width: 380px) {
+  .sg-nav-in { gap: 0 4px; }
+  .sg a.sg-brand { gap: 6px; }
+  .sg-brand span { font-size: 18px; }
+  .sg-net { padding: 4px 8px; font-size: 12px; gap: 5px; }
+  .sg-wallets .sg-connect svg { display: none; }
+  /* four tabs with their counts fit 360 px (20+ and 20+) and 320 px */
+  .sg-tabs { gap: 0; }
+  .sg-tab { padding: 7px 8px; }
+  .sg-tab .sg-n { margin-left: 0; padding: 1px 5px; }
+  .sg-tab svg { margin-left: 3px; }
+}
+
+/* Redesign: the Claim tab. "Ready to claim" first, one row each (the token's mark, two lines, the action at the right); "Updates" folded under it. */
+.sg-sec { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.sg-sec + .sg-sec { margin-top: 14px; border-top: 1px solid var(--border-default); padding-top: 14px; }
+.sg-sechead { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 4px; }
+.sg .sg-sechead h2 { margin: 0; font: 600 15px var(--sans); letter-spacing: 0; color: var(--fg1); }
+.sg-sechead h2 b { font-weight: 600; color: var(--fg2); margin-left: 6px; }
+.sg-sechead .sg-act { margin-left: auto; margin-top: 0; align-self: center; }
+.sg-count { margin-left: auto; font: 600 15px var(--sans); color: var(--fg1); font-variant-numeric: tabular-nums; }
+.sg-seclede { margin: 0 0 6px; padding: 0 4px; font: 400 13px/1.45 var(--sans); color: var(--fg2); }
+.sg-sec > .sg-bar { margin: 4px 4px 6px; }
+.sg-sec .sg-rows > li:first-child { border-top: 0; }
+.sg-act.alt { background: var(--btn2-bg, var(--bg-surface)); color: var(--ink, var(--fg1)); border: 1px solid var(--btn2-edge, var(--border-default)); }
+.sg-act.alt:hover:not(:disabled) { background: var(--btn2-hover, var(--bg-page)); }
+/* A row with a token's mark: the mark, the two lines, the action. What else the row says is under the lines. */
+.sg-lrow.two.claim.mk { grid-template-columns: 34px minmax(0, 1fr) auto; column-gap: 10px; row-gap: 3px; padding: 10px 4px; min-height: 56px; }
+.sg-lrow.two.claim.mk > .sg-mark { grid-column: 1; grid-row: 1 / 3; align-self: center; display: flex; }
+.sg-lrow.two.claim.mk > .l1, .sg-lrow.two.claim.mk > .l2, .sg-lrow.two.claim.mk > .tip { grid-column: 2; }
+/* Beside the lines wherever the phone rule (max-width 640) does not apply, so no width is left between the two; on a phone that rule puts the button under them. */
+@media not all and (max-width: 640px) {
+  .sg-lrow.two.claim.mk > .sg-actcell { grid-column: 3; grid-row: 1 / 3; align-self: center; }
+}
+.sg-lrow.two.claim.mk > .more { grid-column: 2 / -1; }
+.sg-lrow.two.claim.mk .sg-act { font-weight: 600; padding: 7px 14px; }
+.sg-st { display: inline-flex; align-items: center; gap: 7px; font: 600 13px var(--sans); color: var(--fg2); white-space: nowrap; }
+.sg-st.done { color: var(--status-good); }
+.sg-st.now { color: var(--fg1); }
+.sg-st .sg-spinner { width: 13px; height: 13px; }
+.sg-tick { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--status-good); color: var(--bg-surface); }
+.sg-q { width: 18px; height: 18px; box-sizing: border-box; border-radius: 50%; border: 1.5px dashed var(--fg3); }
+.sg-fold { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 4px; cursor: pointer; border-radius: 12px; color: var(--fg1); }
+.sg-fold:focus-visible { outline: 2px solid var(--rome-purple); outline-offset: 2px; }
+.sg-fold:hover { background: var(--hover, var(--bg-page)); }
+.sg-stack { display: flex; flex: none; }
+.sg-stack .sg-av { border: 2px solid var(--bg-surface); margin-left: -9px; }
+.sg-stack .sg-av:first-child { margin-left: 0; }
+.sg-fold .t { display: flex; flex-direction: column; gap: 3px; font: 700 15px/1.2 var(--sans); color: var(--fg1); min-width: 0; }
+.sg-fold .t small { color: var(--fg2); font: 400 13px var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sg-fold svg { margin-left: auto; flex: none; color: var(--fg2); }
+
+/* Motion and arrival: the direction button's half turn with the boxes' cross-fade (150 ms), the step markers' pop (240 ms), the chosen tab's pill sliding (160 ms), the title's fade and the arrival's lit ring. All of it is off under prefers-reduced-motion; the end states are the same. */
+.sg-tabs { position: relative; }
+.sg-tabs.has-pill .sg-tab { position: relative; z-index: 1; }
+/* With the pill there, the chosen tab itself paints nothing (the pill is under it), with the theme on or off: otherwise the new tab lights at once while the pill is still on its way. */
+.sg-tabs.has-pill .sg-tab[aria-current="page"] { background: transparent; }
+.sg-pill-bg { position: absolute; z-index: 0; border-radius: var(--r-pill); background: var(--rome-dark-purple); pointer-events: none; }
+@media (forced-colors: active) { .sg-pill-bg { display: none; } }
+.sg-keep { display: contents; }
+.sg-keep[hidden] { display: none; }
+
+/* One weight for a step's name in every state, so a row never re-wraps when it becomes the current one. */
+.sg-steps .what, .sg-steps li.now .what, .sg-steps li.turn .what { font-weight: 500; }
+.sg-steps .when { font-weight: 500; }
+
+.sg-eta { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 5px; font-size: 13px; line-height: 1.4; color: var(--fg2); font-variant-numeric: tabular-nums; }
+.sg-eta b { font-size: 15px; font-weight: 700; color: var(--fg1); }
+.sg-notify { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; box-sizing: border-box; margin-top: -6px; font-size: 13px; font-weight: 600; color: var(--fg1); background: transparent; border: 1px solid var(--border-default); border-radius: var(--r-pill); padding: 10px 16px; }
+.sg-notify svg { flex: none; color: var(--rome-purple); }
+.sg-notify.on { border-color: transparent; background: var(--rome-pink); }
+
+.sg-toast-live { position: fixed; z-index: 80; top: 0; left: 0; width: 0; height: 0; }
+.sg-toast { position: fixed; z-index: 80; top: 14px; left: 50%; transform: translateX(-50%); width: min(360px, calc(100vw - 24px)); box-sizing: border-box; display: flex; gap: 12px; align-items: flex-start; background: var(--bg-surface); color: var(--fg1); border: 1px solid var(--border-default); border-radius: 14px; padding: 12px 14px; box-shadow: var(--shadow-lg, 0 20px 40px -12px rgb(20 2 24 / 0.3)); }
+.sg-toast img { flex: none; width: 28px; height: auto; margin-top: 3px; }
+.sg-toast div { flex: 1 1 auto; min-width: 0; }
+.sg-toast b { display: block; font-size: 13px; font-weight: 700; }
+.sg-toast span { font-size: 13px; line-height: 1.4; color: var(--fg2); overflow-wrap: anywhere; }
+
+@keyframes sg-swap-a { from { opacity: 0.45; transform: translateY(var(--swap-dy)) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes sg-swap-b { from { opacity: 0.45; transform: translateY(var(--swap-dy)) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes sg-pop { 0% { transform: scale(0.7); } 50% { transform: scale(1.28); box-shadow: 0 0 0 5px color-mix(in srgb, var(--bridge, var(--rome-purple)) 26%, transparent), 0 0 30px color-mix(in srgb, var(--bridge, var(--rome-purple)) 46%, transparent); } 100% { transform: scale(1); } }
+@keyframes sg-retitle-a { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sg-retitle-b { from { opacity: 0; } to { opacity: 1; } }
+@keyframes sg-ring { 0% { transform: scale(1); box-shadow: 0 0 0 0 transparent; } 40% { transform: scale(1.08); box-shadow: 0 0 0 5px color-mix(in srgb, var(--bridge, var(--rome-purple)) 26%, transparent), 0 0 30px color-mix(in srgb, var(--bridge, var(--rome-purple)) 46%, transparent); } 100% { transform: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--bridge, var(--rome-purple)) 30%, transparent); } }
+@keyframes sg-lit { from { box-shadow: 0 0 0 0 transparent; } to { box-shadow: 0 0 0 6px color-mix(in srgb, var(--bridge, var(--rome-purple)) 24%, transparent); } }
+@keyframes sg-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes sg-toast-in { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translateX(-50%); } }
+
+/* An arrived transfer's token mark is lit with a soft ring, with or without motion. */
+.sg-flight.is-arrived .sg-flight-sum .sg-av { box-shadow: 0 0 0 2px color-mix(in srgb, var(--bridge, var(--rome-purple)) 30%, transparent); }
+.sg-box.from { --swap-dy: 22px; }
+.sg-box.to { --swap-dy: -22px; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .sg-flip button { transform: rotate(var(--turn, 0deg)); transition: transform 150ms ease; }
+  .sg-box.swap-1 { animation: sg-swap-a 150ms ease-out; }
+  .sg-box.swap-2 { animation: sg-swap-b 150ms ease-out; }
+  .sg-steps .n.pop { animation: sg-pop 240ms ease-out; }
+  /* The edge the pill moves toward leads and the other follows 60 ms later, so halfway through it stretches over both tabs. */
+  .sg-pill-bg.slides { transition: left 160ms ease, right 160ms ease, top 160ms ease, height 160ms ease; }
+  .sg-pill-bg.slides.to-r { transition: right 160ms ease, left 160ms ease 60ms, top 160ms ease, height 160ms ease; }
+  .sg-pill-bg.slides.to-l { transition: left 160ms ease, right 160ms ease 60ms, top 160ms ease, height 160ms ease; }
+  .sg-steps li:has(.n.pop) + li .n.pop { animation-delay: 80ms; animation-fill-mode: backwards; }
+  .sg-steps li:has(.n.pop) + li:has(.n.pop) + li .n.pop { animation-delay: 160ms; }
+  .sg-cta.lit { animation: sg-lit 600ms ease-out both; }
+  .sg-retitle-1 { animation: sg-retitle-a 150ms ease-out; }
+  .sg-retitle-2 { animation: sg-retitle-b 150ms ease-out; }
+  .sg-flight.arrived-now .sg-flight-sum .sg-av { animation: sg-ring 1200ms ease-out both; }
+  .sg-flight.arrived-now .sg-arrived { animation: sg-rise 320ms ease-out 450ms both; }
+  .sg-toast { animation: sg-toast-in 200ms ease-out; }
+}
+
+/* The error note: the line, what can be done, and the collapsed Details with its copy icon. */
+.sg-err-line { display: inline; }
+.sg-err-actions { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; margin-left: 8px; align-items: baseline; }
+.sg-err-count { opacity: 0.85; }
+.sg-err-details { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin-top: 6px; font-size: 12px; line-height: 1.4; }
+.sg-err-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; font: inherit; color: inherit; opacity: 0.8; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.sg-err-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.sg-err-copy { padding: 2px 4px; border: 0; background: none; color: inherit; opacity: 0.8; cursor: pointer; }
+/* The Report sheet (report/ReportAction.tsx). */
+.sg-report { padding: 12px 24px 22px; display: grid; gap: 12px; }
+.sg-report .sg-frows { border: 1px solid var(--border-subtle); border-radius: var(--r-md); }
+.sg-report .sg-frows dd.mono { font-family: var(--mono); font-size: 12px; }
+.sg-report-note { display: grid; gap: 6px; font-size: 13px; color: var(--fg2); }
+.sg-report-input { width: 100%; box-sizing: border-box; resize: vertical; padding: 10px 12px; border: 1px solid var(--border-default); border-radius: var(--r-md); background: var(--bg-surface); color: var(--fg1); font: inherit; font-size: 16px; }
+.sg-report-input:focus { border-color: var(--rome-purple); outline: none; }
+.sg-report-note small { justify-self: end; font-size: 12px; }
+.sg-report-answer { margin: 0; font-size: 15px; }
+.sg-report-actions { display: grid; gap: 8px; }
+.sg-report-actions .sg-cta { margin: 0; padding: 15px; font-size: 15px; }
+.sg-report-actions .sg-ghost { width: 100%; box-sizing: border-box; padding: 13px; font-size: 15px; }
+.sg-err-code { flex-basis: 100%; display: block; padding: 6px 8px; border-radius: var(--r-sm, 6px); background: color-mix(in srgb, currentColor 8%, transparent); font-family: var(--mono, ui-monospace, monospace); font-size: 12px; color: inherit; overflow-wrap: anywhere; user-select: all; }
+
+/* The Messages page redesign (messagesScreens): the tab row, a tab's page, the groups of Sent, the developer line at the foot. Every rule is under .sg-msg, so no other page draws differently. */
+.sg-msg .sg-mtabs { display: flex; gap: 4px; margin: 4px 0 6px; overflow-x: auto; scrollbar-width: none; }
+.sg-msg .sg-mtabs::-webkit-scrollbar { display: none; }
+.sg-msg .sg-mtab { flex: none; white-space: nowrap; font-family: var(--sans); font-size: 15px; font-weight: 500; padding: 8px 14px; border-radius: var(--r-pill); border: 0; background: transparent; color: var(--fg2); }
+.sg-msg .sg-mtab:hover:not([aria-selected="true"]) { color: var(--fg1); }
+.sg-msg .sg-mtab[aria-selected="true"] { background: var(--rome-dark-purple); color: var(--fg-inverse); font-weight: 600; }
+.sg-msg .sg-mtab .sg-n { font: 600 12px var(--sans); font-variant-numeric: tabular-nums; margin-left: 2px; padding: 1px 6px; border-radius: 999px; background: var(--chip-bg, var(--bg-surface)); box-shadow: inset 0 0 0 1px var(--btn2-edge, var(--border-default)); color: var(--ink, var(--fg1)); }
+.sg-msg .sg-mtab[aria-selected="true"] .sg-n { background: transparent; box-shadow: inset 0 0 0 1px currentColor; color: inherit; }
+.sg-msg .sg-mtab:focus-visible { outline: 2px solid var(--rome-purple); outline-offset: 2px; }
+.sg-msg .sg-mtab-page { padding: 14px 0 0; }
+@media (max-width: 520px) {
+  .sg-msg .sg-mtab-page .two .l1 { flex-wrap: wrap; row-gap: 2px; }
+  .sg-msg .sg-mtab-page .two .l1 .sg-amt { flex: 1 0 100%; white-space: normal; overflow: visible; }
+  .sg-msg .sg-mtab-page .two .l1 .sg-status { margin-left: 0; }
+}
+.sg-msg .sg-sechead .sg-ghost { margin-left: auto; }
+.sg-msg .sg-mtab-page > .sg-sec:first-child { margin-top: 0; }
+.sg-msg .sg-sechead h2 b { margin-left: 8px; font-weight: 600; color: var(--fg2); }
+.sg-msg .sg-mtext { overflow-wrap: anywhere; unicode-bidi: isolate; }
+.sg-msg .sg-build { margin-top: 18px; padding: 12px 4px 0; border-top: 1px solid var(--border-default); }
+.sg-msg .sg-build-line { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; font-size: 13px; color: var(--fg2); }
+.sg-msg .sg-build-line .sg-ilink { background: none; border: 0; padding: 0; font: inherit; }
+.sg-msg .sg-build-more { margin-top: 8px; }
+.sg-msg .sg-build-more p { margin: 0; font-size: 13px; color: var(--fg2); }
+.sg-msg .sg-build-more p + p { margin-top: 8px; }
+
+/* The Look up card (messagesScreens): the address, the chains it is on with what each chain's code says, the counts. No new colours. */
+.sg-msg .sg-ccard { margin: 12px 0 4px; padding: 14px; border-radius: var(--r-md, 12px); background: var(--bg-surface); box-shadow: inset 0 0 0 1px var(--border-default); display: flex; flex-direction: column; gap: 8px; }
+.sg-msg .sg-ccard p { margin: 0; }
+.sg-msg .sg-ccard-addr { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.sg-msg .sg-ccard-chains { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.sg-msg .sg-ccard-chain { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; min-width: 0; }
+.sg-msg .sg-ccard-chain .name { font-weight: 600; color: var(--fg1); }
+.sg-msg .sg-ccard-chain .says { color: var(--fg2); min-width: 0; }
+.sg-msg .sg-ccard-chain .out { margin-left: auto; color: var(--fg2); display: inline-flex; }
+.sg-msg .sg-ccard-chain .out:hover { color: var(--fg1); }

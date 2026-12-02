@@ -1,0 +1,11 @@
+upstream: https://github.com/agglayer/aggkit
+base tag: v0.12.0-rc4
+base commit: 5453f356cacbb84a4cf48d6cdd30555fc9ba02d7
+patch: rome-aggkit.patch, 54 files
+apply: git checkout 5453f356cacbb84a4cf48d6cdd30555fc9ba02d7 && git apply rome-aggkit.patch
+
+The patch is `git diff base..fork` for Rome's AggKit fork, with these differences from the fork:
+- the fork's .github changes (CI only) are left out;
+- the fork's GUARD.md (a notes file) is left out; docs/notes/aggkit.md describes the exit-root guard instead;
+- one test comment that pointed to GUARD.md is shortened.
+Everything else in the patch is the fork's change, line for line.

@@ -1,0 +1,48 @@
+<!doctype html>
+<!--
+  The source of web/public/solgate-card.png, the link card a chat app or a social site shows when the page is shared (1200 x 630).
+  Aurora look (the tokens in web/src/app/theme.css) with Rome's logomark. The PNG was rendered with Rome's brand fonts, which are not part of this repository: a render from this file uses the system fonts.
+  Render: open this file in a browser at a 1200 x 630 viewport and take a screenshot of the .card element, saved as a PNG.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Solgate link card</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1200px; height: 630px; background: #0A0421; overflow: hidden; }
+  /* Aurora (theme.css, dark): --ground, the three lights of --field and the dot grid --field-dots, a little stronger than on the page because the card is shown small. */
+  .card { position: relative; width: 1200px; height: 630px; overflow: hidden; color: #FFFFFF; font-family: "Untitled Sans", system-ui, sans-serif;
+    background-color: #0A0421;
+    background-image:
+      radial-gradient(circle, rgba(255,255,255,.075) 1px, transparent 1.4px),
+      radial-gradient(60% 75% at 8% -8%, rgba(124,58,237,.62), transparent 70%),
+      radial-gradient(48% 62% at 100% 6%, rgba(56,160,230,.34), transparent 70%),
+      radial-gradient(70% 70% at 50% 118%, rgba(214,60,240,.46), transparent 70%);
+    background-size: 24px 24px, auto, auto, auto; }
+  /* the glass card of the app: the lit 1 px edge (--card-edge) and the glass fill (--card-bg) */
+  .glass { position: absolute; inset: 36px; border-radius: 28px; background: linear-gradient(160deg, rgba(255,255,255,.10), rgba(255,255,255,.035) 60%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 0 90px -30px rgba(160,90,255,.5); }
+  .glass::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: linear-gradient(145deg, rgba(255,255,255,.5), rgba(255,255,255,.05) 38%, rgba(232,150,255,.45));
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; }
+  .brand { position: absolute; left: 92px; top: 84px; display: flex; align-items: center; gap: 18px; }
+  /* the logomark file is purple: white on Aurora, as the app shows it */
+  .brand img { height: 46px; width: auto; display: block; filter: brightness(0) invert(1); }
+  .brand span { font-family: "Untitled Serif", Georgia, serif; font-size: 44px; letter-spacing: -0.01em; line-height: 1; }
+  h1 { position: absolute; left: 92px; top: 180px; font-family: "Untitled Serif", Georgia, serif; font-weight: 400; font-size: 110px; line-height: 1.06; letter-spacing: -0.02em; white-space: nowrap;
+    background: linear-gradient(95deg, #FFFFFF, #F3BFFF 55%, #A9D8FF); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; padding-bottom: 8px; }
+  p.line { position: absolute; left: 92px; top: 428px; width: 1020px; font-size: 35px; line-height: 1.28; color: #CFC5EC; }
+  p.foot { position: absolute; left: 92px; bottom: 78px; font-size: 24px; font-weight: 500; letter-spacing: 0.01em; color: #B9AEE0; }
+  p.foot b { font-weight: 500; color: #F3BFFF; }
+</style>
+</head>
+<body>
+<div class="card" id="card">
+  <div class="glass"></div>
+  <div class="brand"><img src="../public/brand/logomark-purple.svg" alt="Rome"><span>Solgate</span></div>
+  <h1>Solana ⇄ AggLayer.<br>One market.</h1>
+  <p class="line">Move any token both ways between Solana and the AggLayer.</p>
+  <p class="foot">Enabled by <b>Rome</b></p>
+</div>
+</body>
+</html>

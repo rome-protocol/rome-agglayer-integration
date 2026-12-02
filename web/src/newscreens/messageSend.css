@@ -1,0 +1,27 @@
+/* The Messages page's send form (every rule is under .sg-msg-send, so no other page draws differently). */
+.sg-msg-send { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 14px; }
+.sg-msg-ends { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sg-msg-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.sg-msg-field select, .sg-msg-field input, .sg-msg-field textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--border-default); border-radius: var(--r-md); padding: 10px 12px; background: var(--bg-page); color: var(--fg1); font-family: var(--sans); font-size: 13px; }
+.sg-msg-field input.mono, .sg-msg-field textarea.mono { font-family: var(--mono); font-size: 12px; }
+.sg-msg-field textarea { resize: vertical; overflow-wrap: anywhere; }
+.sg-msg-field select:focus, .sg-msg-field input:focus, .sg-msg-field textarea:focus { outline: 0; border: 1.5px solid var(--rome-purple); }
+.sg-msg-send .sg-cta { margin-top: 4px; }
+@media (max-width: 520px) { .sg-msg-ends { grid-template-columns: 1fr; } }
+/* The From and To of the redesign (messagesScreens): a button that opens the chain dialog; the dialog's own rules are under .sg-end-pick. */
+.sg-msg-send .sg-endbtn { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; border: 1px solid var(--border-default); border-radius: var(--r-md); padding: 8px 12px; background: var(--bg-page); color: var(--fg1); text-align: left; font-family: var(--sans); min-width: 0; }
+.sg-msg-send .sg-endbtn:focus-visible { outline: 0; border: 1.5px solid var(--rome-purple); padding: 7.5px 11.5px; }
+.sg-msg-send .sg-endbtn:disabled { opacity: 0.6; }
+.sg-msg-send .sg-endbtn .sg-cm { flex: none; width: 28px; height: 28px; font-size: 12px; }
+.sg-msg-send .sg-endbtn .t { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; flex: 1; }
+.sg-msg-send .sg-endbtn .t b { font-weight: 500; font-size: 15px; overflow-wrap: anywhere; }
+.sg-msg-send .sg-endbtn .t small { font-size: 12px; color: var(--fg2); overflow-wrap: anywhere; }
+.sg-msg-send .sg-endbtn > svg { flex: none; color: var(--fg2); }
+.sg-sides.sg-end-pick { padding-bottom: 22px; }
+.sg-end-pick .sg-tile:disabled { opacity: 0.6; cursor: not-allowed; }
+.sg-end-pick .sg-crow:disabled { opacity: 0.6; cursor: not-allowed; }
+.sg-end-pick .sg-end-note { margin-left: auto; font-size: 12px; color: var(--fg2); flex: none; }
+/* The redesign's Message field (messagesScreens): the label row with the link that turns the field into raw bytes and back, (the text field takes the form's own textarea rules). */
+.sg-msg-send .sg-msg-labelrow { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.sg-msg-send .sg-msg-labelrow .sg-ilink { background: none; border: 0; padding: 0; font: inherit; font-size: 13px; }
+.sg-msg-send .sg-msg-labelrow .sg-ilink:disabled { opacity: 0.5; cursor: not-allowed; text-decoration: none; }

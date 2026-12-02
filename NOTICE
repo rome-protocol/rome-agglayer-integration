@@ -1,0 +1,43 @@
+Rome Agglayer Integration
+Copyright © 2026 Coin Vesting Inc. d/b/a Rome Protocol. All rights reserved.
+
+Everything in this repository is under the licence in LICENSE, except the third-party parts listed
+below, which keep their own licences, and Rome's changes in aggkit/patches/rome-aggkit.patch, which are offered under AggKit's licence (see the aggkit entry).
+
+Pinned dependencies and tools:
+
+- agglayer-contracts (Polygon): AGPL-3.0-or-later. A pinned dependency, a submodule under
+  contracts/lib (the pinned commit is the submodule's gitlink; .gitmodules holds only the path and URL), and deployed unchanged. It is never edited and
+  never copied into contracts/src. The SPL adapter is our own code against a minimal interface and
+  imports no AGPL code.
+- aggkit (Polygon): Copyright (c) 2024 PT Services DMCC. Licensed under either of Apache License, Version 2.0 (LICENSE-APACHE or
+  http://www.apache.org/licenses/LICENSE-2.0) or MIT license (LICENSE-MIT or http://opensource.org/licenses/MIT) at your option. The SPDX
+  license identifier for this project is `MIT OR Apache-2.0`. Its two licence texts, unchanged from the base commit, are
+  aggkit/patches/LICENSE-APACHE and aggkit/patches/LICENSE-MIT, next to the patch. Rubicon's own AggKit components run upstream v0.12.0-rc4
+  with the patch in aggkit/patches/rome-aggkit.patch, applied to the base commit named in aggkit/patches/BASE (5453f356). The patch carries
+  AggKit's own lines as context and as changed lines, and Rome's changes in it are offered under the same licence, MIT OR Apache-2.0 at your
+  option, and not under LICENSE. The bridge services for
+  X Layer and Katana run upstream v0.11.1 unpatched. It is not vendored.
+- OpenZeppelin Contracts 5.1.0, TimelockController: MIT. Used as its published compiled artifact, committed unchanged under
+  contracts/lib/openzeppelin-timelock-5.1.0 (the npm package @openzeppelin/contracts@5.1.0, build/contracts); deployed as the
+  owner of the asset book. No source of it is copied into contracts/src. Its MIT licence text (copyright 2016-2024 Zeppelin Group Ltd) is
+  contracts/lib/openzeppelin-timelock-5.1.0/LICENSE.
+- Safe Smart Account 1.4.1 (@safe-global/safe-contracts): LGPL-3.0. Used as its published compiled artifacts (SafeL2, SafeProxyFactory,
+  CompatibilityFallbackHandler, SafeProxy), committed unchanged under contracts/lib/safe-1.4.1 together with the package's LICENSE (the LGPL-3.0
+  text) and the GPL-3.0 text it builds on (GPL-3.0.txt), and deployed unchanged as the multisigs of the asset book's timelock. No Safe source is
+  copied into contracts/src. The corresponding source is the package's contracts/ folder, published in the npm tarball
+  safe-global-safe-contracts-1.4.1.tgz (gitHead bf943f8).
+- IBM Plex Mono (web/src/app/fonts/IBMPlexMono-Regular.woff2 and IBMPlexMono-Medium.woff2): Copyright 2017 IBM Corp., SIL Open Font
+  License 1.1. The two files are IBM's own release files, unmodified: fonts/complete/woff2 of the npm package @ibm/plex-mono 2.5.0 (tarball
+  sha256 55b5ffcfcd5e9db36ef2070b2b07a573434ca02c6f3be2b921c0b88fff29acad); Regular sha256
+  ba204497f16b6d334cee9d1e963a831b73e3a56e1d6300a8489d18df7214b350, Medium sha256
+  33faf307fa6031fb4062276d7320a6d632de890cbb347576fd80cfa01077bc25. The licence text is web/src/app/fonts/IBMPlexMono-OFL.txt, next to the files,
+  byte for byte the LICENSE.txt of that package.
+
+Proprietary fonts are not included: the app falls back to system fonts for its sans and serif text.
+
+The names and marks of chains, tokens and wallets that the app draws (web/src/app/marks.tsx) belong to their owners and identify
+them only.
+
+Packages installed at build or run time (for example next, react and fastify) are not part of this
+repository and are under their own licences.

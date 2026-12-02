@@ -1,0 +1,28 @@
+{
+  "name": "@solgate/backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsc -p tsconfig.build.json --watch",
+    "typecheck": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/server.js",
+    "migrate": "node dist/db/migrate-cli.js",
+    "worker": "node dist/worker/main.js",
+    "watcher:ger-replay": "node dist/watchers/ger/replay-cli.js",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@rome-protocol/sdk": "github:rome-protocol/rome-sdk-ts#b97676105d7c69cb5e909e011e532b790f79b0b1",
+    "@solana/spl-token": "0.4.15",
+    "@solana/web3.js": "1.98.4",
+    "fastify": "5.12.7",
+    "ioredis": "5.11.1",
+    "pg": "8.23.1",
+    "viem": "2.57.4"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1"
+  }
+}

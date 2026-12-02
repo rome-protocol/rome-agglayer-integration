@@ -1,0 +1,16 @@
+{
+  "networkID": 0,
+  "gasToken": {
+    "address": "REPLACE_WITH_L1_PLACEHOLDER_ADDRESS",
+    "network": 0,
+    "metadata": { "name": "Rome Gas Placeholder", "symbol": "RGP", "decimals": 18 }
+  },
+  "sovereignWETH": { "address": "0x0000000000000000000000000000000000000000", "isNotMintable": false },
+  "l1": { "bridge": "REPLACE_WITH_ADDRESS", "aggchain": "REPLACE_WITH_ADDRESS" },
+  "bridgeManager": "REPLACE_WITH_ADDRESS",
+  "gerUpdater": "REPLACE_WITH_ADDRESS",
+  "gerRemover": "REPLACE_WITH_ADDRESS",
+  "emergencyManager": "REPLACE_WITH_ADDRESS",
+  "proxiedTokensAdmin": "REPLACE_WITH_ADDRESS",
+  "proxyAdminOwner": "REPLACE_WITH_ADDRESS"
+}

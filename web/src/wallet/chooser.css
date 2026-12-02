@@ -1,0 +1,8 @@
+/* The links a wallet chooser shows when it finds no wallet of a kind (wallet/walletLinks.ts). They look like the wallet rows. */
+.chooser .wallet-links { margin-top: 8px; }
+.chooser a.wallet { box-sizing: border-box; text-decoration: none; }
+.chooser a.wallet .out { margin-left: auto; color: var(--fg2); }
+
+/* A wallet listed but not usable on this lane: greyed, with its reason under it. */
+.chooser .wallet:disabled { opacity: 0.55; cursor: not-allowed; }
+.chooser .why { margin: 2px 0 6px 34px; font-size: 12px; }

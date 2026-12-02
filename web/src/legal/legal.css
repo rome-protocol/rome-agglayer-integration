@@ -1,0 +1,24 @@
+/* The Terms of Use and the Risk Notice (routes /terms and /risk). Everything sits under .sgl, inside the new screens' .sg root, so it takes the Rome look from the same tokens as the app. No colour is written here. */
+
+.sgl-main { flex: 1; width: 100%; max-width: 760px; margin: 0 auto; box-sizing: border-box; padding: 40px 16px 32px; }
+.sg-card.sgl-doc { max-width: none; padding: 28px; gap: 20px; }
+.sgl-head { padding: 0; gap: 8px; }
+.sgl-head h1.sg-title { font-size: clamp(26px, 5.2vw, 34px); line-height: 1.1; }
+.sgl-version { margin: 0; font-size: 13px; color: var(--fg2); }
+.sgl-intro { margin: 4px 0 0; font-size: 16px; line-height: 1.55; color: var(--fg1); }
+.sg .sgl-back { margin-left: auto; font-size: 14px; font-weight: 500; }
+
+.sgl-sections { list-style: none; margin: 0; padding: 0; display: grid; gap: 24px; }
+.sgl-sec { min-width: 0; }
+.sgl-sec h2 { margin: 0 0 8px; display: flex; align-items: baseline; gap: 10px; font-family: var(--serif); font-weight: 400; font-size: 21px; line-height: 1.25; letter-spacing: -0.01em; color: var(--fg1); overflow-wrap: anywhere; }
+.sgl-sec h2 span { flex: none; min-width: 1.4em; font: 500 13px var(--sans); font-variant-numeric: tabular-nums; color: var(--fg2); }
+.sgl-sec p, .sgl-sec li { margin: 0 0 8px; font-size: 15px; line-height: 1.6; color: var(--fg2); overflow-wrap: anywhere; }
+.sgl-sec ul { margin: 0 0 8px; padding-left: 22px; }
+.sgl-sec p:last-child, .sgl-sec ul:last-child { margin-bottom: 0; }
+.sgl-other { margin: 4px 0 0; padding-top: 16px; border-top: 1px solid var(--border-subtle); font-size: 14px; color: var(--fg2); overflow-wrap: anywhere; }
+
+@media (max-width: 640px) {
+  .sgl-main { padding: 20px 16px 16px; }
+  .sg-card.sgl-doc { padding: 20px 16px; }
+  .sgl-sec h2 { font-size: 19px; }
+}

@@ -1,0 +1,140 @@
+# AggKit config for the bridge service of another AggLayer chain, a template. It is for
+# one process, `--components=bridge`, that serves a chain whose operator publishes no bridge service.
+# It signs nothing, so it has no keystore and no signing settings for AggSender or AggOracle. L1 is the same Ethereum and the same
+# AggLayer contracts as the Rome config's (aggkit/profiles/ethereum-mainnet.env), and the L2 is the other chain, a standard EVM chain: no Rome settings.
+# Render it with aggkit/render.sh; the output holds RPC URLs with tokens and goes under aggkit/run/ (git-ignored), never into git.
+#   aggkit/render.sh --profile <a profile with the chain's addresses> --profile aggkit/profiles/<chain>.env \
+#     --profile aggkit/profiles/ethereum-mainnet.env aggkit/config.chain.toml.tmpl aggkit/run/chains/<chain>/config.toml
+# The L1 tables are the same as in aggkit/config.toml.tmpl. AggKit version: v0.11.1.
+
+PathRWData = "/data"
+L1URL = "${L1_RPC_URL}"
+L2URL = "${L2_RPC_URL}"
+# AggKit reads the initial local exit root at start for every component, the bridge too (aggkit v0.11.1 cmd/run.go, GetInitialLER):
+# the rollup data AT this block, so it must be on or after the block where the rollup manager lists the chain's rollup.
+# AggKit's default, 0, has no rollup manager at that block and the process stops at start. The block is read off
+# L1. The two below are log-scan starts, where earlier is fine.
+rollupCreationBlockNumber = ${ROLLUP_CREATION_BLOCK}
+rollupManagerCreationBlockNumber = ${L1_START_BLOCK}
+genesisBlockNumber = ${L1_START_BLOCK}
+
+[L1Config]
+URL = "${L1_RPC_URL}"
+chainId = ${L1_CHAIN_ID}
+polygonZkEVMGlobalExitRootAddress = "${L1_GER_ADDR}"
+polygonRollupManagerAddress = "${ROLLUP_MANAGER_ADDR}"
+polTokenAddress = "${POL_TOKEN_ADDR}"
+# The chain's own rollup contract: AggKit asks the rollup manager for its network id (etherman/querier, NewRollupDataQuerier).
+polygonZkEVMAddress = "${ROLLUP_ADDR}"
+BridgeAddr = "${L1_BRIDGE_ADDR}"
+
+[L2Config]
+GlobalExitRootAddr = "${L2_GER_ADDR}"
+BridgeAddr = "${L2_BRIDGE_ADDR}"
+
+[Log]
+Environment = "production"
+Level = "info"
+Outputs = ["stderr"]
+
+# The chain's RPC. A standard EVM chain, so the block hash is the one the node reports (HashFromJSON, the default, also holds
+# for geth blocks). Header retrieval is not batched, as on the L1 side below: a hosted endpoint can answer 429 to a batch.
+[Common.L2RPC]
+Mode = "basic"
+URL = "${L2_RPC_URL}"
+RetryMode = "backoff"
+MaxRetries = 5
+InitialBackoff = "2s"
+MaxBackoff = "10s"
+BackoffMultiplier = 2.0
+HashFromJSON = true
+BatchBlockHeaderRetrieval = false
+
+# --- The chain's side: its bridge and its global exit root contract, from the first block with a log of each ---
+# SyncBlockChunkSize is the eth_getLogs window. AggKit's default is 100; the chain's RPC must allow more than that, or the
+# first sync from the bridge's first block takes very long. LatestBlock is AggKit's default for both syncers.
+[BridgeL2Sync]
+BlockFinality = "LatestBlock"
+SyncBlockChunkSize = ${L2_SYNC_BLOCK_CHUNK_SIZE:-100}
+InitialBlockNum = ${L2_BRIDGE_START_BLOCK}
+# "auto" would trace each bridge event with debug_traceTransaction to fill FromAddress, which a hosted RPC may refuse
+# and which our backend does not read. This does not stop the claim syncer from tracing claims that have no
+# DetailedClaimEvent (see ClaimL2Sync below).
+SyncFromInBridges = "${L2_SYNC_FROM_IN_BRIDGES:-auto}"
+
+# The L2 claim syncer, which --components=bridge also starts, traces every claim whose transaction has no DetailedClaimEvent
+# (claimsync/downloader.go, buildClaimEventHandler). Its first block is this key (config/default.go:212-217; claimsync/config.go:27).
+# AggKit's own default is the bridge syncer's InitialBlockNum, and so is this template's when L2_CLAIM_SYNC_START_BLOCK is unset or empty.
+# A chain whose RPC refuses debug_traceTransaction sets it after the last such claim.
+[ClaimL2Sync]
+InitialBlockNum = ${L2_CLAIM_SYNC_START_BLOCK:-${L2_BRIDGE_START_BLOCK}}
+
+[L2GERSync]
+BlockFinality = "LatestBlock"
+#%if L2_GER_SYNC_BLOCK_CHUNK_SIZE=% SyncBlockChunkSize = ${L2_SYNC_BLOCK_CHUNK_SIZE:-100}
+#%unless L2_GER_SYNC_BLOCK_CHUNK_SIZE=% SyncBlockChunkSize = ${L2_GER_SYNC_BLOCK_CHUNK_SIZE}
+InitialBlockNum = ${L2_GER_START_BLOCK}
+
+# --- L1 side: gentle on the hosted endpoint, from the start block of the contracts ---
+# The same tables as aggkit/config.toml.tmpl (the reasons are given there). {{PathRWData}} and
+# {{L1Config.URL}} are filled in by AggKit itself, not by render.sh.
+[L1Multidownloader]
+Enabled = true
+DeveloperMode = false
+StoragePath = "{{PathRWData}}/l1_multidownloader.sqlite"
+BlockChunkSize = 1000
+MaxParallelBlockHeaderRetrieval = ${L1_MAX_PARALLEL_HEADERS:-2}
+BlockFinality = "FinalizedBlock"
+WaitPeriodToCheckCatchUp = "10s"
+# How often the multidownloader looks for a new Ethereum block and re-reads its unsafe zone of block headers (a step costs
+# about 130 calls at the tip). 60 s, not AggKit's 5 s: the L1 info tree takes a new block at the next
+# step, so a deposit is ready up to 30 s later than with 30 s (it takes about 2 minutes now).
+PeriodToCheckReorgs = "60s"
+
+[L1NetworkConfig.RPC]
+Mode = "basic"
+URL = "{{L1Config.URL}}"
+RetryMode = "backoff"
+MaxRetries = 10
+InitialBackoff = "2s"
+MaxBackoff = "30s"
+BackoffMultiplier = 2.0
+HashFromJSON = true
+BatchBlockHeaderRetrieval = false
+
+# How far behind Ethereum's head the L1 info tree is read: the faster setting the Rome config runs (aggkit/profiles/ethereum-mainnet.env).
+[L1InfoTreeSync]
+BlockFinality = "${L1_INFO_TREE_BLOCK_FINALITY:-FinalizedBlock}"
+InitialBlock = ${L1_START_BLOCK}
+# AggKit's default is 100ms: ten ticks a second against a block every 12 s (they read memory and SQLite, not the endpoint).
+WaitForNewBlocksPeriod = "1s"
+
+# AggKit's default is 3s, about four reads of the head per L1 block. One per block (12 s) is enough: the L1 info tree
+# trails the head by 6 blocks (LatestBlock/-6), so a deposit listed 12 s later is not ready later. The claim syncer
+# (ClaimL1Sync) takes this value too.
+[BridgeL1Sync]
+InitialBlockNum = ${L1_START_BLOCK}
+WaitForNewBlocksPeriod = "12s"
+# No sender lookups on Ethereum: "auto" would trace every deposit sent through a contract and backfill missing senders in a loop.
+# Solgate never reads from_address, txn_sender or to_address (backend/src/aggkit/client.ts). A shared endpoint's request limit is hit otherwise.
+SyncFromInBridges = "false"
+#%if L1_CLAIM_START_BLOCK!=% #
+#%if L1_CLAIM_START_BLOCK!=% # The L1 claim syncer traces every claim it reads (debug_traceTransaction, a failure retried every 1 s with no limit). Its default first block is the bridge
+#%if L1_CLAIM_START_BLOCK!=% # syncer's, so a chain that sets L1_CLAIM_START_BLOCK (the Ethereum mainnet profile does) starts it there instead of at the L1 start block, which on
+#%if L1_CLAIM_START_BLOCK!=% # Ethereum would trace every claim since March 2023. Left out when the variable is unset or empty.
+#%if L1_CLAIM_START_BLOCK!=% # A database that exists keeps its stored block and ignores this (a seeded L1 database resumes from the copied one).
+#%if L1_CLAIM_START_BLOCK!=% [ClaimL1Sync]
+#%if L1_CLAIM_START_BLOCK!=% InitialBlockNum = ${L1_CLAIM_START_BLOCK}
+
+# Polling at its own pace. The legacy reorg detector of the bridge and claim syncers re-reads the header of
+# every block they hold above the finalized block (about 75 blocks each) on every pass, with no cache: at AggKit's 2s that was
+# about 50 requests a second per bridge service. 5 minutes is
+# about 0.7 a second. Nothing waits for it: the syncers do not, and a block is re-checked about three times before L1
+# finalizes it. FinalizedBlock stays AggKit's default.
+[ReorgDetectorL1]
+CheckReorgsInterval = "5m"
+
+# --- Bridge service: REST on 5577 inside the container, published on this chain's own host port ---
+[PublicREST]
+Host = "0.0.0.0"
+Port = 5577
